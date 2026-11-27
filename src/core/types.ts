@@ -1,0 +1,117 @@
+/** Where a fact came from, so every finding can show both documents side by side. */
+export interface SourceRef {
+  /** Document the fact came from, e.g. "M-601 Mechanical equipment schedule" or "Section 26 28 16". */
+  document: string;
+  /** Where in that document: a schedule row, a panel circuit, or a page and paragraph. */
+  location: string;
+  /** The row or sentence as written. */
+  text: string;
+}
+
+/** One row of the mechanical equipment schedule. */
+export interface Equipment {
+  tag: string;
+  description: string;
+  areaServed: string;
+  /** Nameplate voltage as written, e.g. "460", "208/230", "115". */
+  voltsText: string;
+  phase: 1 | 3;
+  mca: number;
+  mocp: number;
+  rating: string;
+  disconnect: 'separate' | 'unit-mounted' | 'unknown';
+  remarks: string;
+  source: SourceRef;
+}
+
+/** A panel's distribution system, e.g. 480Y/277 V three-phase four-wire. */
+export interface PanelSystem {
+  lineToLine: number;
+  lineToNeutral: number | null;
+  phases: 1 | 3;
+}
+
+/** One branch circuit on a panel schedule. */
+export interface Circuit {
+  panel: string;
+  sheet: string;
+  system: PanelSystem;
+  systemText: string;
+  circuit: string;
+  description: string;
+  /** Equipment tag the circuit names, when its description starts with one. */
+  tag: string | null;
+  breaker: number;
+  poles: 1 | 2 | 3;
+  wireText: string;
+  /** Phase conductor size, e.g. "#10" or "4/0" or "250 kcmil". */
+  conductor: string | null;
+  source: SourceRef;
+}
+
+export type Severity = 'must-fix' | 'check' | 'info';
+
+export type FindingCode =
+  | 'unfed_equipment'
+  | 'orphan_circuit'
+  | 'tag_variant'
+  | 'voltage_mismatch'
+  | 'phase_mismatch'
+  | 'breaker_exceeds_mocp'
+  | 'breaker_below_mca'
+  | 'conductor_undersized'
+  | 'conductor_unknown';
+
+export interface Finding {
+  id: string;
+  code: FindingCode;
+  severity: Severity;
+  tag: string;
+  title: string;
+  detail: string;
+  /** The schedule row and the panel circuit (or spec text) the finding rests on. */
+  evidence: SourceRef[];
+}
+
+/** One equipment item with what each document says about it. */
+export interface CoordinationRow {
+  tag: string;
+  equipment: Equipment | null;
+  circuit: Circuit | null;
+  findings: Finding[];
+}
+
+export type Division = '22' | '23' | '26' | '27' | '28' | 'others';
+export type Role = 'furnish' | 'install' | 'wire';
+
+export interface ResponsibilityClaim {
+  item: string;
+  role: Role;
+  /** Who the sentence says carries it. */
+  party: Division;
+  /** Division of the section that says so. */
+  sectionDivision: Division;
+  qualifier: string | null;
+  /** The words in the sentence that make the claim, e.g. "furnished and installed by Division 26". */
+  phrase: string;
+  source: SourceRef;
+}
+
+export type ResponsibilityStatus = 'consistent' | 'single-source' | 'gap' | 'overlap' | 'conflict';
+
+export interface ResponsibilityCell {
+  item: string;
+  role: Role;
+  status: ResponsibilityStatus;
+  claims: ResponsibilityClaim[];
+  /** Plain explanation of what the claims add up to. */
+  summary: string;
+}
+
+/** A spec sentence that names a responsibility item but couldn't be read with confidence. */
+export interface UnclearSentence {
+  item: string;
+  source: SourceRef;
+  section: string;
+  sectionDivision: Division;
+}

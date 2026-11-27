@@ -1,0 +1,151 @@
+import type { Equipment, Finding, ResponsibilityCell, UnclearSentence } from './types.ts';
+
+/** Equipment each interface item applies to, read from the mechanical schedule. */
+export function affectedEquipment(item: string, equipment: Equipment[]): Equipment[] {
+  if (item === 'Disconnect switches') return equipment.filter((e) => e.disconnect === 'separate');
+  if (item === 'Variable frequency drives') return equipment.filter((e) => /\bVFDs?\b|variable frequency/i.test(e.remarks));
+  return [];
+}
+
+export interface Rfi {
+  number: string;
+  subject: string;
+  references: string[];
+  question: string;
+  proposal: string;
+  /** What the bidder should do while waiting for an answer. */
+  bidNote: string;
+}
+
+function refs(sources: { document: string; location: string }[]): string[] {
+  return [...new Set(sources.map((s) => `${s.document}, ${s.location}`))];
+}
+
+function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
+  const references = refs(f.evidence);
+  switch (f.code) {
+    case 'voltage_mismatch':
+    case 'phase_mismatch':
+      return {
+        subject: `${f.tag}: electrical characteristics do not match its circuit`,
+        references,
+        question: `${f.detail} Which is correct: the equipment schedule or the panel schedule?`,
+        proposal: `Confirm the scheduled unit voltage and phase, and revise the other schedule to match.`,
+        bidNote: `Bid the unit as scheduled on the mechanical drawings and qualify the electrical feed pending the answer.`,
+      };
+    case 'breaker_exceeds_mocp':
+      return {
+        subject: `${f.tag}: breaker exceeds nameplate MOCP`,
+        references,
+        question: `${f.detail} Please confirm the breaker size.`,
+        proposal: `Reduce the breaker to the scheduled MOCP, or confirm a different unit with a higher MOCP.`,
+        bidNote: `Carry a breaker sized to the scheduled MOCP.`,
+      };
+    case 'breaker_below_mca':
+      return {
+        subject: `${f.tag}: breaker smaller than nameplate MCA`,
+        references,
+        question: `${f.detail} Please confirm the breaker size.`,
+        proposal: `Increase the breaker to between the scheduled MCA and MOCP.`,
+        bidNote: `Carry a breaker between the scheduled MCA and MOCP.`,
+      };
+    case 'conductor_undersized':
+      return {
+        subject: `${f.tag}: branch circuit conductors smaller than MCA`,
+        references,
+        question: `${f.detail} Please confirm the conductor size.`,
+        proposal: `Upsize the conductors to carry at least the MCA.`,
+        bidNote: `Carry the upsized conductors.`,
+      };
+    case 'unfed_equipment':
+      return {
+        subject: `${f.tag}: no power shown`,
+        references,
+        question: `${f.detail} Please identify the panel and circuit, or confirm the unit is deleted.`,
+        proposal: `Add a branch circuit sized to the scheduled MCA and MOCP.`,
+        bidNote: `Carry a branch circuit and qualify the panel location.`,
+      };
+    case 'orphan_circuit':
+      return {
+        subject: `${f.tag}: circuit for equipment not on the mechanical schedule`,
+        references,
+        question: `${f.detail} Is this circuit still required?`,
+        proposal: `Delete the circuit if the equipment was removed.`,
+        bidNote: `Carry the circuit as shown and note it as a potential deduct.`,
+      };
+    default:
+      return null;
+  }
+}
+
+function joinRoles(roles: string[]): string {
+  return roles.length <= 1 ? (roles[0] ?? '') : `${roles.slice(0, -1).join(', ')} and ${roles.at(-1)}`;
+}
+
+/** One RFI for each item and kind of disagreement, covering every role it affects. */
+function cellRfi(cells: ResponsibilityCell[], equipment: Equipment[]): Omit<Rfi, 'number'> {
+  const cell = cells[0]!;
+  const roles = joinRoles(cells.map((c) => c.role));
+  const affected = affectedEquipment(cell.item, equipment);
+  const scope = affected.length > 0 ? ` This affects ${affected.length} scheduled units: ${affected.map((e) => e.tag).join(', ')}.` : '';
+  const sources = [...new Map(cells.flatMap((c) => c.claims).map((c) => [c.source.text, c.source])).values()];
+  const quotes = sources.map((s) => `${s.document} (${s.location}): “${s.text}”`).join(' ');
+  return {
+    subject: `${cell.item}: ${cell.status === 'overlap' ? 'assigned to two divisions' : cell.status === 'gap' ? 'not assigned to any division' : 'conflicting responsibility'} (${roles})`,
+    references: refs(sources),
+    question: `The specifications disagree on who will ${roles} ${cell.item.toLowerCase()}. ${quotes}${scope} Please confirm which division carries this scope.`,
+    proposal: `Revise one section so both read the same, for example by adding the item to a responsibility matrix in Section 23 05 00 and Section 26 05 00.`,
+    bidNote:
+      cell.status === 'overlap'
+        ? `Coordinate with the other trade so the scope is carried once; qualify your bid if you exclude it.`
+        : `Assume nobody else carries it: either include it and say so, or exclude it in writing.`,
+  };
+}
+
+/** A sentence that names an item but no division: ask, citing what the other sections say. */
+function unclearRfi(u: UnclearSentence, cells: ResponsibilityCell[]): Omit<Rfi, 'number'> {
+  const others = cells.filter((c) => c.item === u.item);
+  const byWho = new Map<string, string[]>();
+  for (const x of others.flatMap((c) => c.claims)) {
+    const who = `${x.source.document} assigns|${x.party === 'others' ? 'others' : `Division ${x.party}`}`;
+    byWho.set(who, [...new Set([...(byWho.get(who) ?? []), x.role])]);
+  }
+  const said = [...byWho].map(([k, roles]) => k.replace('|', ` ${joinRoles(roles)} to `));
+  return {
+    subject: `${u.item}: ${u.source.document} doesn't say who carries it`,
+    references: refs([u.source, ...others.flatMap((c) => c.claims.map((x) => x.source))]),
+    question: `${u.source.document} (${u.source.location}) says: “${u.source.text}” It doesn't say which division furnishes, installs and wires ${u.item.toLowerCase()}.${said.length ? ` Elsewhere, ${said.join('; ')}.` : ''} Please confirm.`,
+    proposal: `State the responsible division in ${u.source.document}, matching the other sections.`,
+    bidNote: `Bid it per the section that assigns it, and say so in your scope letter.`,
+  };
+}
+
+/** One pre-bid RFI per actionable finding, responsibility disagreement and unclear sentence, numbered in order. */
+export function draftRfis(findings: Finding[], cells: ResponsibilityCell[], equipment: Equipment[], unclear: UnclearSentence[] = []): Rfi[] {
+  const disputed = new Map<string, ResponsibilityCell[]>();
+  for (const c of cells) {
+    if (c.status !== 'gap' && c.status !== 'overlap' && c.status !== 'conflict') continue;
+    const key = `${c.item}\u0000${c.status}`;
+    disputed.set(key, [...(disputed.get(key) ?? []), c]);
+  }
+  const drafts = [
+    ...[...disputed.values()].map((group) => cellRfi(group, equipment)),
+    ...unclear.map((u) => unclearRfi(u, cells)),
+    ...findings.filter((f) => f.severity !== 'info').map(findingRfi),
+  ].filter((r): r is Omit<Rfi, 'number'> => r !== null);
+  return drafts.map((r, i) => ({ number: `RFI-${String(i + 1).padStart(3, '0')}`, ...r }));
+}
+
+export function rfiText(r: Rfi, project: string): string {
+  return [
+    `${r.number}: ${r.subject}`,
+    `Project: ${project}`,
+    '',
+    'References:',
+    ...r.references.map((x) => `  - ${x}`),
+    '',
+    `Question: ${r.question}`,
+    '',
+    `Proposed resolution: ${r.proposal}`,
+  ].join('\n');
+}
