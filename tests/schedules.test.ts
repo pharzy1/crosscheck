@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { InputFormatError, parseCsv } from '../src/core/csv.ts';
+import { parseCsv } from '../src/core/csv.ts';
 import { canonicalTag, parseMechanicalSchedule, parsePanelSchedules, tagFromDescription } from '../src/core/schedules.ts';
 import { sampleSet } from './sample.ts';
 
