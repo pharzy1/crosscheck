@@ -35,9 +35,11 @@ test('finds the header below title rows and accepts other column names', () => {
   assert.equal(eq[0]!.mca, 4.2);
 });
 
-test('blank MCA is an input error, not zero', () => {
-  const rows = parseCsv('Tag,Volts,Phase,MCA,MOCP\nEF-9,115,1,,15\n');
-  assert.throws(() => parseMechanicalSchedule(rows), InputFormatError);
+test('a blank MCA is unknown, not zero', () => {
+  const rows = parseCsv('Tag,Volts,Phase,MCA,MOCP\nBCC-A-1,208,1,,\n');
+  const [e] = parseMechanicalSchedule(rows);
+  assert.equal(e!.mca, null);
+  assert.equal(e!.mocp, null);
 });
 
 test('missing columns say which ones', () => {

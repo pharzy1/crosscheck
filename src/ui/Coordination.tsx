@@ -16,7 +16,7 @@ export function SeverityBadge({ severity }: { severity: Severity | null }) {
 
 function needs(r: CoordinationRow): string {
   const e = r.equipment;
-  return e ? `${e.voltsText} V ${e.phase}φ · MCA ${e.mca} · MOCP ${e.mocp}` : 'Not on the mechanical schedule';
+  return e ? `${e.voltsText} V ${e.phase}φ · MCA ${e.mca ?? '—'} · MOCP ${e.mocp ?? '—'}` : 'Not on the mechanical schedule';
 }
 
 function feed(r: CoordinationRow): string {

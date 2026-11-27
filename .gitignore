@@ -7,3 +7,5 @@ dist/
 # Personal outreach plan: stays local, never published.
 OUTREACH.md
 .claude/
+# Real-project validation data: kept local, not published
+validation/

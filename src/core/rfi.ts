@@ -87,6 +87,24 @@ function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
         proposal: `Delete the circuit if the equipment was removed.`,
         bidNote: `Carry the circuit as shown and note it as a potential deduct.`,
       };
+    case 'shared_breaker_exceeds_mocp':
+      return {
+        key,
+        subject: `${f.title.split(':')[0]}: grouped units on a breaker above their MOCP`,
+        references,
+        question: `${f.detail} Please confirm.`,
+        proposal: `Provide the manufacturer's grouping allowance, reduce the breaker, or add individual overcurrent protection at each unit.`,
+        bidNote: `Carry the circuit as drawn and qualify individual protection as an add if required.`,
+      };
+    case 'possible_match':
+      return {
+        key,
+        subject: `${f.tag}: circuit not identified on the panel schedules`,
+        references,
+        question: `${f.title}. Please confirm the circuit serving ${f.tag} and label it with the equipment tag.`,
+        proposal: `Add the equipment tag to the panel schedule description.`,
+        bidNote: `Carry the circuit shown; qualify if it turns out to serve other equipment.`,
+      };
     default:
       return null;
   }

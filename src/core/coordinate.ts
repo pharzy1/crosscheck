@@ -2,6 +2,8 @@ import { ampacity, checkBreaker, checkSupply } from './electrical.ts';
 import { canonicalTag, spacedTag } from './schedules.ts';
 import type { Circuit, CoordinationRow, Equipment, Finding, FindingCode, Severity } from './types.ts';
 
+type Add = (code: FindingCode, tag: string, title: string, detail: string, evidence: Finding['evidence']) => Finding;
+
 const SEVERITY: Record<FindingCode, Severity> = {
   unfed_equipment: 'must-fix',
   orphan_circuit: 'check',
@@ -12,6 +14,8 @@ const SEVERITY: Record<FindingCode, Severity> = {
   breaker_below_mca: 'check',
   conductor_undersized: 'must-fix',
   conductor_unknown: 'info',
+  shared_breaker_exceeds_mocp: 'check',
+  possible_match: 'check',
 };
 
 export const SEVERITY_ORDER: Record<Severity, number> = { 'must-fix': 0, check: 1, info: 2 };
@@ -46,14 +50,19 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
     const spaced = spacedTag(c.description);
     return spaced && scheduled.has(canonicalTag(spaced.replace(' ', ''))) ? { ...c, tag: spaced } : c;
   });
-  const equipmentCircuits = circuits.filter((c) => c.tag);
+  circuits = circuits.map((c) => (c.tag && c.tags.length === 0 ? { ...c, tags: [c.tag] } : c));
+  const equipmentCircuits = circuits.filter((c) => c.tags.length > 0);
   const byTag = new Map<string, Circuit[]>();
   for (const c of equipmentCircuits) {
-    const k = canonicalTag(c.tag!);
-    byTag.set(k, [...(byTag.get(k) ?? []), c]);
+    for (const t of c.tags) {
+      const k = canonicalTag(t);
+      byTag.set(k, [...(byTag.get(k) ?? []), c]);
+    }
   }
-  const matched = new Set<Circuit>();
+  const byCanon = new Map(equipment.map((e) => [canonicalTag(e.tag), e]));
   const rows: CoordinationRow[] = [];
+  /** Findings about a grouped circuit as a whole, raised once and shown on every unit it feeds. */
+  const shared = new Map<Circuit, Finding[]>();
 
   for (const eq of equipment) {
     const rowFindings: Finding[] = [];
@@ -61,27 +70,41 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
     const candidates = byTag.get(canonicalTag(eq.tag)) ?? [];
     const circuit = candidates[0] ?? null;
     if (!circuit) {
+      const guess = likelyCircuit(eq, circuits);
+      if (guess) {
+        push(
+          add(
+            'possible_match',
+            eq.tag,
+            `No circuit names ${eq.tag}; panel ${guess.panel} circuit ${guess.circuit} "${guess.description}" may feed it`,
+            `The panel schedules never mention ${eq.tag} (${eq.description || 'equipment'}), but an untagged circuit's description matches it. Confirm the circuit and ask for the tag on the panel schedule so the field and the checker can trace it.`,
+            [eq.source, guess.source],
+          ),
+        );
+        rows.push({ tag: eq.tag, equipment: eq, circuit: guess, findings: rowFindings });
+        continue;
+      }
       push(
         add(
           'unfed_equipment',
           eq.tag,
           `${eq.tag} has no circuit`,
-          `The mechanical schedule lists ${eq.tag} (${eq.description || 'equipment'}, ${eq.voltsText} V ${eq.phase === 3 ? 'three-phase' : 'single-phase'}, MCA ${eq.mca} A), but no panel schedule feeds it. Either a circuit is missing or the unit was removed.`,
+          `The mechanical schedule lists ${eq.tag} (${eq.description || 'equipment'}, ${eq.voltsText} V ${eq.phase === 3 ? 'three-phase' : 'single-phase'}${eq.mca !== null ? `, MCA ${eq.mca} A` : ''}), but no panel schedule feeds it. Either a circuit is missing or the unit was removed.`,
           [eq.source],
         ),
       );
       rows.push({ tag: eq.tag, equipment: eq, circuit: null, findings: rowFindings });
       continue;
     }
-    for (const c of candidates) matched.add(c);
     const ev = [eq.source, circuit.source];
+    const written = circuit.tags.find((t) => canonicalTag(t) === canonicalTag(eq.tag)) ?? eq.tag;
 
-    if (circuit.tag && circuit.tag !== eq.tag) {
+    if (written !== eq.tag) {
       push(
         add(
           'tag_variant',
           eq.tag,
-          `Panel ${circuit.panel} calls ${eq.tag} "${circuit.tag}"`,
+          `Panel ${circuit.panel} calls ${eq.tag} "${written}"`,
           `Matched by tag. The two schedules should use the same tag so field crews and the commissioning agent can find the circuit.`,
           ev,
         ),
@@ -122,60 +145,152 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
       );
     }
 
-    const breaker = checkBreaker(circuit.breaker, eq.mca, eq.mocp);
-    if (breaker === 'exceeds_mocp') {
-      push(
-        add(
-          'breaker_exceeds_mocp',
-          eq.tag,
-          `${eq.tag} breaker ${circuit.breaker} A exceeds its ${eq.mocp} A MOCP`,
-          `The nameplate maximum overcurrent protection is ${eq.mocp} A, so the breaker may not be larger (NEC 440.22). Panel ${circuit.panel} shows ${circuit.breaker} A.`,
-          ev,
-        ),
-      );
-    } else if (breaker === 'below_mca') {
-      push(
-        add(
-          'breaker_below_mca',
-          eq.tag,
-          `${eq.tag} breaker ${circuit.breaker} A is below its ${eq.mca} A MCA`,
-          `A breaker smaller than the minimum circuit ampacity is likely to trip under normal load. The unit allows up to ${eq.mocp} A.`,
-          ev,
-        ),
-      );
-    }
+    if (circuit.tags.length > 1) {
+      if (!shared.has(circuit)) shared.set(circuit, groupFindings(circuit, byCanon, add));
+      for (const f of shared.get(circuit)!) push(f);
+    } else {
+      const breaker = checkBreaker(circuit.breaker, eq.mca, eq.mocp);
+      if (breaker === 'exceeds_mocp') {
+        push(
+          add(
+            'breaker_exceeds_mocp',
+            eq.tag,
+            `${eq.tag} breaker ${circuit.breaker} A exceeds its ${eq.mocp} A MOCP`,
+            `The nameplate maximum overcurrent protection is ${eq.mocp} A, so the breaker may not be larger (NEC 440.22). Panel ${circuit.panel} shows ${circuit.breaker} A.`,
+            ev,
+          ),
+        );
+      } else if (breaker === 'below_mca') {
+        push(
+          add(
+            'breaker_below_mca',
+            eq.tag,
+            `${eq.tag} breaker ${circuit.breaker} A is below its ${eq.mca} A MCA`,
+            `A breaker smaller than the minimum circuit ampacity is likely to trip under normal load.${eq.mocp !== null ? ` The unit allows up to ${eq.mocp} A.` : ''}`,
+            ev,
+          ),
+        );
+      }
 
-    const amps = ampacity(circuit.conductor);
-    if (circuit.conductor && amps === null) {
-      push(add('conductor_unknown', eq.tag, `${eq.tag} conductor "${circuit.wireText}" not recognized`, 'Check the conductor size by hand.', ev));
-    } else if (amps !== null && amps < eq.mca) {
-      push(
-        add(
-          'conductor_undersized',
-          eq.tag,
-          `${eq.tag} conductors (${circuit.conductor}, ${amps} A) are below its ${eq.mca} A MCA`,
-          `Copper ${circuit.conductor} is rated ${amps} A at 75 °C (NEC 310.16). The branch circuit must carry at least the nameplate MCA of ${eq.mca} A.`,
-          ev,
-        ),
-      );
+      const amps = ampacity(circuit.conductor);
+      if (circuit.conductor && amps === null) {
+        push(add('conductor_unknown', eq.tag, `${eq.tag} conductor "${circuit.wireText}" not recognized`, 'Check the conductor size by hand.', ev));
+      } else if (amps !== null && eq.mca !== null && amps < eq.mca) {
+        push(
+          add(
+            'conductor_undersized',
+            eq.tag,
+            `${eq.tag} conductors (${circuit.conductor}, ${amps} A) are below its ${eq.mca} A MCA`,
+            `Copper ${circuit.conductor} is rated ${amps} A at 75 °C (NEC 310.16). The branch circuit must carry at least the nameplate MCA of ${eq.mca} A.`,
+            ev,
+          ),
+        );
+      }
     }
 
     rows.push({ tag: eq.tag, equipment: eq, circuit, findings: rowFindings });
   }
 
-  const known = new Set(equipment.map((e) => canonicalTag(e.tag)));
   for (const c of equipmentCircuits) {
-    if (matched.has(c) || known.has(canonicalTag(c.tag!))) continue;
-    const f = add(
-      'orphan_circuit',
-      c.tag!,
-      `Panel ${c.panel} feeds ${c.tag}, which isn't on the mechanical schedule`,
-      `Circuit ${c.circuit} (${c.breaker} A, ${c.poles}-pole) serves "${c.description}". The equipment may have been deleted or renamed; if so, the circuit is extra cost in the electrical bid.`,
-      [c.source],
-    );
-    rows.push({ tag: c.tag!, equipment: null, circuit: c, findings: [f] });
+    for (const t of c.tags) {
+      if (byCanon.has(canonicalTag(t))) continue;
+      const others = c.tags.filter((x) => x !== t);
+      const f = add(
+        'orphan_circuit',
+        t,
+        `Panel ${c.panel} feeds ${t}, which isn't on the mechanical schedule`,
+        `Circuit ${c.circuit} (${c.breaker} A, ${c.poles}-pole) serves "${c.description}".${others.length ? ` It also feeds ${others.join(', ')}.` : ''} The equipment may have been deleted, renamed or mistyped; if it was deleted, the circuit is extra cost in the electrical bid.`,
+        [c.source],
+      );
+      rows.push({ tag: t, equipment: null, circuit: c, findings: [f] });
+    }
   }
 
+  pairMislabels(findings);
   findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
   return { rows, findings, equipmentCount: equipment.length, circuitCount: equipmentCircuits.length };
+}
+
+/**
+ * A grouped circuit (several fan coils on one breaker): the breaker must carry
+ * the units' combined MCA, and a breaker above a unit's nameplate MOCP needs
+ * the manufacturer's allowance or individual protection at each unit.
+ */
+function groupFindings(c: Circuit, byCanon: Map<string, Equipment>, add: Add): Finding[] {
+  const units = c.tags.map((t) => byCanon.get(canonicalTag(t))).filter((e): e is Equipment => e !== undefined);
+  if (units.length === 0) return [];
+  const out: Finding[] = [];
+  const label = `Panel ${c.panel} circuit ${c.circuit}`;
+  const ev = [c.source, ...units.map((u) => u.source)];
+  const totalMca = units.reduce((n, u) => n + (u.mca ?? 0), 0);
+  const smallest = units.filter((u) => u.mocp !== null).sort((a, b) => a.mocp! - b.mocp!)[0];
+  if (smallest && c.breaker > smallest.mocp!) {
+    out.push(
+      add(
+        'shared_breaker_exceeds_mocp',
+        units[0]!.tag,
+        `${label}: one ${c.breaker} A breaker feeds ${c.tags.length} units rated ${smallest.mocp} A MOCP`,
+        `${c.tags.join(', ')} share one ${c.breaker} A, ${c.poles}-pole breaker, but each unit's nameplate allows at most ${smallest.mocp} A of overcurrent protection (NEC 440.22). Confirm the manufacturer permits grouping them on this breaker, or show individual protection at each unit. Combined MCA is ${Math.round(totalMca * 10) / 10} A.`,
+        ev,
+      ),
+    );
+  }
+  if (totalMca > 0 && c.breaker < totalMca) {
+    out.push(
+      add(
+        'breaker_below_mca',
+        units[0]!.tag,
+        `${label}: ${c.breaker} A breaker is below the ${Math.round(totalMca * 10) / 10} A combined MCA of ${c.tags.join(', ')}`,
+        `The units on this circuit need ${Math.round(totalMca * 10) / 10} A together; the breaker is likely to trip under normal load.`,
+        ev,
+      ),
+    );
+  }
+  const amps = ampacity(c.conductor);
+  if (amps !== null && totalMca > amps) {
+    out.push(
+      add(
+        'conductor_undersized',
+        units[0]!.tag,
+        `${label}: conductors (${c.conductor}, ${amps} A) are below the ${Math.round(totalMca * 10) / 10} A combined MCA`,
+        `Copper ${c.conductor} is rated ${amps} A at 75 °C (NEC 310.16), less than the units on this circuit need together.`,
+        ev,
+      ),
+    );
+  }
+  return out;
+}
+
+const GENERIC = new Set(['PANEL', 'SPARE', 'SPACE', 'SHUNT', 'RELAY', 'LEVEL', 'FLOOR', 'LIGHTING', 'RECEPTACLE', 'RECEPTACLES', 'EXISTING', 'UNIT', 'UNITS', 'ROOF']);
+const words = (s: string) => new Set((s.toUpperCase().match(/[A-Z]{5,}/g) ?? []).filter((w) => !GENERIC.has(w)).map((w) => w.replace(/S$/, '')));
+
+/** An untagged circuit whose description shares a distinctive word with the unit's, e.g. "HEAT EXCHANGER EXHAUST/SUPPLY FANS" for an HX supply fan. */
+function likelyCircuit(eq: Equipment, circuits: Circuit[]): Circuit | null {
+  const mine = words(`${eq.description} ${eq.remarks}`);
+  if (mine.size === 0) return null;
+  for (const c of circuits) {
+    if (c.tags.length > 0 || /SPARE|SPACE/i.test(c.description)) continue;
+    for (const w of words(c.description)) if (mine.has(w)) return c;
+  }
+  return null;
+}
+
+const prefix = (tag: string) => canonicalTag(tag).split('-')[0];
+
+/**
+ * A unit with no circuit and a circuit for an unscheduled unit of the same
+ * type are often one unit under two tags (FC-E-7 on the schedule, FC-D-8 on
+ * the panel). Say so on both, so the RFI asks the right question.
+ */
+function pairMislabels(findings: Finding[]) {
+  const unfed = findings.filter((f) => f.code === 'unfed_equipment');
+  const orphans = findings.filter((f) => f.code === 'orphan_circuit');
+  const used = new Set<Finding>();
+  for (const o of orphans) {
+    const match = unfed.find((u) => !used.has(u) && prefix(u.tag) === prefix(o.tag));
+    if (!match) continue;
+    used.add(match);
+    o.detail += ` The mechanical schedule has ${match.tag} with no circuit; ${o.tag} may be ${match.tag} under the wrong tag.`;
+    match.detail += ` Panel schedules feed ${o.tag}, which isn't scheduled; it may be this unit under the wrong tag.`;
+  }
 }

@@ -16,8 +16,9 @@ export interface Equipment {
   /** Nameplate voltage as written, e.g. "460", "208/230", "115". */
   voltsText: string;
   phase: 1 | 3;
-  mca: number;
-  mocp: number;
+  /** Minimum circuit ampacity; null when the schedule doesn't give one (e.g. a unit rated only in kW). */
+  mca: number | null;
+  mocp: number | null;
   rating: string;
   disconnect: 'separate' | 'unit-mounted' | 'unknown';
   remarks: string;
@@ -41,6 +42,8 @@ export interface Circuit {
   description: string;
   /** Equipment tag the circuit names, when its description starts with one. */
   tag: string | null;
+  /** Every tag the circuit names: VRF fan coils are often grouped, "FC-D-6, FC-D-7, FC-E-3". */
+  tags: string[];
   breaker: number;
   poles: 1 | 2 | 3;
   wireText: string;
@@ -60,7 +63,9 @@ export type FindingCode =
   | 'breaker_exceeds_mocp'
   | 'breaker_below_mca'
   | 'conductor_undersized'
-  | 'conductor_unknown';
+  | 'conductor_unknown'
+  | 'shared_breaker_exceeds_mocp'
+  | 'possible_match';
 
 export interface Finding {
   id: string;

@@ -48,12 +48,16 @@ export function ampacity(conductor: string | null): number | null {
   return conductor ? (COPPER_75C_AMPACITY[conductor] ?? null) : null;
 }
 
-/** Parse a panel system such as "480Y/277V 3PH 4W", "208Y/120V 3PH 4W" or "240/120V 1PH 3W". */
+/** Parse a panel system such as "480Y/277V 3PH 4W", "208Y/120V 3PH 4W", "240/120V 1PH 3W" or "120/208 Wye 3-PH". */
 export function parseSystem(text: string): PanelSystem | null {
   const t = text.toUpperCase();
   const m = /(\d{3})\s*Y?\s*\/\s*(\d{3})/.exec(t);
-  const phases: 1 | 3 = /1\s*PH|1Ø|SINGLE/.test(t) ? 1 : 3;
-  if (m) return { lineToLine: Number(m[1]), lineToNeutral: Number(m[2]), phases };
+  const phases: 1 | 3 = /1\s*-?\s*PH|1Ø|SINGLE/.test(t) ? 1 : 3;
+  // Engineers write it both ways round: 208Y/120 and 120/208. The higher figure is line to line.
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    return { lineToLine: Math.max(a, b), lineToNeutral: Math.min(a, b), phases };
+  }
   const single = /(\d{3})\s*V/.exec(t);
   return single ? { lineToLine: Number(single[1]), lineToNeutral: null, phases } : null;
 }
@@ -122,8 +126,8 @@ export function checkSupply(voltsText: string, phase: 1 | 3, system: PanelSystem
 }
 
 /** The breaker a unit needs: at least its MCA, at most its MOCP (NEC 440.22 limits the protective device to the nameplate MOCP). */
-export function checkBreaker(breaker: number, mca: number, mocp: number): 'ok' | 'exceeds_mocp' | 'below_mca' {
-  if (breaker > mocp) return 'exceeds_mocp';
-  if (breaker < mca) return 'below_mca';
+export function checkBreaker(breaker: number, mca: number | null, mocp: number | null): 'ok' | 'exceeds_mocp' | 'below_mca' {
+  if (mocp !== null && breaker > mocp) return 'exceeds_mocp';
+  if (mca !== null && breaker < mca) return 'below_mca';
   return 'ok';
 }

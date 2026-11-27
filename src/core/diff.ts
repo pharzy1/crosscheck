@@ -66,7 +66,7 @@ export function diffAnalyses(prev: Analysis, next: Analysis): AddendumDiff {
   const fieldChanges: FieldChange[] = [];
   const eqFields = (a: Analysis, tag: string) => {
     const e = a.equipment.find((x) => canonicalTag(x.tag) === tag);
-    return e ? { Volts: e.voltsText, Phase: String(e.phase), MCA: String(e.mca), MOCP: String(e.mocp), Disconnect: e.disconnect } : null;
+    return e ? { Volts: e.voltsText, Phase: String(e.phase), MCA: String(e.mca ?? '—'), MOCP: String(e.mocp ?? '—'), Disconnect: e.disconnect } : null;
   };
   const ckFields = (a: Analysis, tag: string) => {
     const r = a.coordination.rows.find((x) => x.circuit && canonicalTag(x.circuit.tag ?? '') === tag);
