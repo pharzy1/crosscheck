@@ -13,3 +13,9 @@ export const sampleSet = () => ({
 
 export const sampleAnalysis = () => analyze(sampleSet());
 export const truth = () => JSON.parse(sampleText('truth.json')) as Truth;
+
+export const addendumSet = () => ({
+  mechanical: parseCsv(sampleText('addendum-1/mechanical-schedule.csv')),
+  panels: parseCsv(sampleText('addendum-1/panel-schedules.csv')),
+  specs: sampleText('addendum-1/specs.txt'),
+});

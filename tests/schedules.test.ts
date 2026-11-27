@@ -43,3 +43,21 @@ test('blank MCA is an input error, not zero', () => {
 test('missing columns say which ones', () => {
   assert.throws(() => parsePanelSchedules(parseCsv('Panel,Circuit\nL1,1\n')), /needs columns for panel, system/);
 });
+
+test('reads breaker cells written "40A" or "40/3", and tags written with a space', async () => {
+  const { analyze } = await import('../src/core/analyze.ts');
+  const a = analyze({
+    mechanical: [['Tag', 'Volts', 'Phase', 'MCA', 'MOCP'], ['EF-3-01', '460', '3', '12', '20'], ['RTU-1', '460', '3', '30', '40']],
+    panels: [
+      ['Panel', 'System', 'Circuit', 'Description', 'Breaker', 'Poles', 'Wire'],
+      ['H3', '480/277V, 3Ø, 4W', '1-3-5', 'EF 3-01 VFD', '20/3', '3', '3-#12 & 1-#12G'],
+      ['RH1', '480Y/277 V 3PH', '1-3-5', 'RTU-1', '40A', '3', '3 #8, 1 #10 G'],
+      ['H3', '480/277V, 3Ø, 4W', '7', 'LTG 2 EAST', '20', '1', '#12, #12G'],
+    ],
+    specs: '',
+  });
+  assert.deepEqual(
+    a.coordination.findings.map((f) => `${f.tag} ${f.code}`),
+    ['EF-3-01 tag_variant'],
+  );
+});

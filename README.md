@@ -9,6 +9,12 @@ Mechanical–electrical coordination for construction bid sets. Crosscheck reads
 
 Every finding shows both documents side by side with the fields it rests on marked, and every problem becomes a pre-bid RFI that cites its sources.
 
+Then it does the work a subcontractor does next:
+
+- **Scope letter.** Pick your trade (Division 26, 23 or 28) and get a draft of the inclusions, exclusions and clarifications for your bid. Each line cites the section and paragraph and points at its RFI. For every gap or overlap you choose whether your price carries it; disagreements default to *include*, because if both trades exclude an overlap it becomes a gap.
+- **Addenda.** Load the next issue and see which problems it resolved, which are still open and which it created, every schedule value that moved, and every scope assignment that changed. The sample Addendum 1 fixes five problems, creates a new one (CU-2 was upsized without upsizing its breaker), closes the disconnect gap and opens a new one for duct smoke detectors.
+- **Coordination report.** One printable page for the estimator or PM: counts, schedule conflicts, scope disputes and the RFIs to send.
+
 ## Why
 
 Coordination misses are found in the field, as change orders: a 60 A breaker on a unit with a 50 A MOCP, a 115 V fan on a 2-pole 208 V circuit, a disconnect that Division 23 says is electrical's and Division 26 says is mechanical's. They are cheap to catch before bid day and expensive after award.
@@ -26,6 +32,18 @@ RFIs drafted          11
 ```
 
 The disconnect switch gap alone affects 12 scheduled units.
+
+### At scale
+
+The **At scale** view generates a 13-story tower (292 units on 28 panels), sizes every circuit correctly, then plants four of each error at random. The schedules use the mixed formatting real ones do: `3-#8 & 1-#12G`, `40A`, `40/3`, `480/277V, 3Ø, 4W`, tags written `EF 3-01` or `VAV3-07`. Because the generator knows what it planted, accuracy is measured, not eyeballed:
+
+```
+seed 1     292 units, 28 panels: 28/28 caught, 0 false alarms, 2.7 ms
+seed 7     292 units, 28 panels: 28/28 caught, 0 false alarms, 1.8 ms
+seed 42    292 units, 28 panels: 28/28 caught, 0 false alarms, 1.7 ms
+seed 99    292 units, 28 panels: 28/28 caught, 0 false alarms, 1.3 ms
+seed 2026  292 units, 28 panels: 28/28 caught, 0 false alarms, 1.7 ms
+```
 
 ## How it decides
 
@@ -53,7 +71,7 @@ For unclear spec sentences, **Ask Reviewer** sends that one sentence to Claude, 
 - Panel schedules, CSV or Excel: one row per circuit with Panel, System, Circuit, Description, Breaker, Poles, Wire.
 - Spec text (optional): sections copied from the spec book, pages marked `--- page 211 ---`.
 
-Files are read in the browser.
+Tick **This is an addendum** to compare the upload with what's loaded. Files are read in the browser.
 
 ## Development
 

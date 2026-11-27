@@ -46,8 +46,8 @@ export function Changes({ diff, previousLabel }: { diff: AddendumDiff; previousL
         </>
       )}
       {diff.fieldChanges.length > 0 && (
-        <>
-          <h3 className="sub-h">Schedule values that changed ({diff.fieldChanges.length})</h3>
+        <details className="change-details">
+          <summary className="sub-h">Schedule values that changed ({diff.fieldChanges.length})</summary>
           <div className="table-scroll">
             <table className="change-table">
               <thead>
@@ -72,7 +72,7 @@ export function Changes({ diff, previousLabel }: { diff: AddendumDiff; previousL
               </tbody>
             </table>
           </div>
-        </>
+        </details>
       )}
     </section>
   );

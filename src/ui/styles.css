@@ -1099,3 +1099,12 @@ tr.is-selected {
     break-inside: avoid;
   }
 }
+
+.change-details > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.report-table tbody th {
+  white-space: nowrap;
+}
