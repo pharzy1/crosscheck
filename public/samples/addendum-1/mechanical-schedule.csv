@@ -1,0 +1,25 @@
+Tag,Description,Area Served,Volts,Phase,MCA,MOCP,HP / kW,Disconnect,Sheet,Remarks
+AHU-1,Air handling unit,Levels 2-3 offices,460,3,64.0,90,40 HP total,Separate,M-601,Supply and return fans on VFDs
+RTU-1,Rooftop unit (gas heat / DX),Level 1 lobby,460,3,38.5,50,15 tons,Separate,M-601,
+RTU-2,Rooftop unit (gas heat / DX),Level 1 clinic,460,3,52.1,70,20 tons,Separate,M-601,
+RTU-3,Rooftop unit (gas heat / DX),Level 1 imaging,460,3,38.5,50,15 tons,Separate,M-601,
+RTU-4,Rooftop unit (gas heat / DX),Level 1 lab,460,3,27.3,35,10 tons,Unit-mounted,M-601,
+RTU-5,Rooftop unit (gas heat / DX),Level 1 pharmacy,460,3,30.2,40,12.5 tons,Separate,M-601,Added in Addendum 1
+EF-1,Toilet exhaust fan,Level 1 toilets,115,1,6.2,15,1/4 HP,Unit-mounted,M-601,
+EF-2,Toilet exhaust fan,Level 2 toilets,115,1,4.0,15,1/6 HP,Unit-mounted,M-601,
+EF-3,Janitor exhaust fan,Level 3 janitor,208/230,1,8.8,15,1/2 HP,Unit-mounted,M-601,
+EF-4,Electrical room exhaust fan,Level 1 electrical,115,1,5.1,15,1/3 HP,Separate,M-601,
+EF-5,Lab exhaust fan,Level 1 lab,460,3,3.4,15,2 HP,Separate,M-601,On VFD
+EF-6,Lab exhaust fan,Level 1 lab,460,3,3.4,15,2 HP,Separate,M-601,On VFD
+CU-1,Condensing unit for IT room split system,Level 2 IT,208,3,41.0,60,7.5 tons,Separate,M-601,
+CU-2,Condensing unit for elevator machine room,Level 3 EMR,208,3,46.0,60,5 tons,Separate,M-601,Revised in Addendum 1: larger unit
+FCU-1,Fan coil unit,Level 2 IT,115,1,2.2,15,1/8 HP,Unit-mounted,M-601,Paired with CU-1
+UH-1,Electric unit heater,Loading dock,480,3,7.5,15,5 kW,Unit-mounted,M-601,
+UH-2,Electric unit heater,Fire riser room,480,3,12.5,15,10 kW,Unit-mounted,M-601,
+UH-3,Electric unit heater,Stair 2 vestibule,208,1,18.0,20,3 kW,Unit-mounted,M-601,
+P-1,Heating hot water pump,Mechanical room,460,3,9.6,15,5 HP,Separate,M-601,On VFD
+P-2,Heating hot water standby pump,Mechanical room,460,3,13.8,25,7.5 HP,Separate,M-601,On VFD
+ERV-1,Energy recovery ventilator,Level 3 roof,208,3,18.0,25,3 HP,Separate,M-601,
+EWH-1,Electric water heater,Level 1 mechanical,480,3,22.6,25,18 kW,Unit-mounted,M-601,Furnished under Division 22
+VAV-2-01,VAV box with electric reheat,Level 2 west,277,1,16.3,20,4 kW,Unit-mounted,M-602,
+VAV-2-02,VAV box with electric reheat,Level 2 east,277,1,21.0,25,5 kW,Unit-mounted,M-602,

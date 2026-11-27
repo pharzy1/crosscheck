@@ -7,8 +7,9 @@ const TAG = /^([A-Z]{1,5})-?(\d+(?:-\d+)*)$/;
 
 /** Canonical form of a tag, so "EF1", "EF-1" and "ef-1" compare equal. */
 export function canonicalTag(tag: string): string {
-  const m = TAG.exec(tag.trim().toUpperCase());
-  return m ? `${m[1]}-${m[2]}` : tag.trim().toUpperCase();
+  const t = tag.trim().toUpperCase().replace(/\s+/g, '');
+  const m = TAG.exec(t);
+  return m ? `${m[1]}-${m[2]}` : t;
 }
 
 /** The equipment tag a panel circuit names, when its description starts with one ("P-1 VFD" → "P-1"). */
@@ -17,9 +18,16 @@ export function tagFromDescription(description: string): string | null {
   return TAG.test(first) ? first : null;
 }
 
+/** "EF 3-01 EXHAUST" → "EF 3-01": a tag written with a space. Only trusted when it matches a scheduled tag. */
+export function spacedTag(description: string): string | null {
+  const [a = '', b = ''] = description.trim().toUpperCase().split(/\s+/);
+  return /^[A-Z]{1,5}$/.test(a) && /^\d/.test(b) && TAG.test(a + b) ? `${a} ${b}` : null;
+}
+
+/** The first number in a cell: "38.5", "40A", "40/3" (breaker/poles) and "40AT" all read as written. */
 function num(text: string | undefined): number {
-  const digits = (text ?? '').replace(/[^\d.]/g, '');
-  return digits ? Number(digits) : NaN;
+  const m = /\d+(?:\.\d+)?/.exec(text ?? '');
+  return m ? Number(m[0]) : NaN;
 }
 
 const MECH = {

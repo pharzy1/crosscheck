@@ -1,5 +1,5 @@
 import { ampacity, checkBreaker, checkSupply } from './electrical.ts';
-import { canonicalTag } from './schedules.ts';
+import { canonicalTag, spacedTag } from './schedules.ts';
 import type { Circuit, CoordinationRow, Equipment, Finding, FindingCode, Severity } from './types.ts';
 
 const SEVERITY: Record<FindingCode, Severity> = {
@@ -39,6 +39,13 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
     return f;
   };
 
+  // A circuit described "EF 3-01" names EF-3-01 when that tag is on the schedule.
+  const scheduled = new Set(equipment.map((e) => canonicalTag(e.tag)));
+  circuits = circuits.map((c) => {
+    if (c.tag) return c;
+    const spaced = spacedTag(c.description);
+    return spaced && scheduled.has(canonicalTag(spaced.replace(' ', ''))) ? { ...c, tag: spaced } : c;
+  });
   const equipmentCircuits = circuits.filter((c) => c.tag);
   const byTag = new Map<string, Circuit[]>();
   for (const c of equipmentCircuits) {

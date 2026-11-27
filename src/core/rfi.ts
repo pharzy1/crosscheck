@@ -1,4 +1,9 @@
-import type { Equipment, Finding, ResponsibilityCell, UnclearSentence } from './types.ts';
+import { canonicalTag } from './schedules.ts';
+import type { Equipment, Finding, ResponsibilityCell, ResponsibilityStatus, UnclearSentence } from './types.ts';
+
+export const findingKey = (f: Pick<Finding, 'tag' | 'code'>) => `finding:${canonicalTag(f.tag)}:${f.code}`;
+export const scopeKey = (item: string, status: ResponsibilityStatus) => `scope:${item}:${status}`;
+export const unclearRfiKey = (u: Pick<UnclearSentence, 'item' | 'section'>) => `unclear:${u.item}:${u.section}`;
 
 /** Equipment each interface item applies to, read from the mechanical schedule. */
 export function affectedEquipment(item: string, equipment: Equipment[]): Equipment[] {
@@ -9,6 +14,8 @@ export function affectedEquipment(item: string, equipment: Equipment[]): Equipme
 
 export interface Rfi {
   number: string;
+  /** Stable key for what the RFI is about, so a scope letter or addendum can point at it. */
+  key: string;
   subject: string;
   references: string[];
   question: string;
@@ -23,10 +30,12 @@ function refs(sources: { document: string; location: string }[]): string[] {
 
 function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
   const references = refs(f.evidence);
+  const key = findingKey(f);
   switch (f.code) {
     case 'voltage_mismatch':
     case 'phase_mismatch':
       return {
+        key,
         subject: `${f.tag}: electrical characteristics do not match its circuit`,
         references,
         question: `${f.detail} Which is correct: the equipment schedule or the panel schedule?`,
@@ -35,6 +44,7 @@ function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
       };
     case 'breaker_exceeds_mocp':
       return {
+        key,
         subject: `${f.tag}: breaker exceeds nameplate MOCP`,
         references,
         question: `${f.detail} Please confirm the breaker size.`,
@@ -43,6 +53,7 @@ function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
       };
     case 'breaker_below_mca':
       return {
+        key,
         subject: `${f.tag}: breaker smaller than nameplate MCA`,
         references,
         question: `${f.detail} Please confirm the breaker size.`,
@@ -51,6 +62,7 @@ function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
       };
     case 'conductor_undersized':
       return {
+        key,
         subject: `${f.tag}: branch circuit conductors smaller than MCA`,
         references,
         question: `${f.detail} Please confirm the conductor size.`,
@@ -59,6 +71,7 @@ function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
       };
     case 'unfed_equipment':
       return {
+        key,
         subject: `${f.tag}: no power shown`,
         references,
         question: `${f.detail} Please identify the panel and circuit, or confirm the unit is deleted.`,
@@ -67,6 +80,7 @@ function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
       };
     case 'orphan_circuit':
       return {
+        key,
         subject: `${f.tag}: circuit for equipment not on the mechanical schedule`,
         references,
         question: `${f.detail} Is this circuit still required?`,
@@ -91,6 +105,7 @@ function cellRfi(cells: ResponsibilityCell[], equipment: Equipment[]): Omit<Rfi,
   const sources = [...new Map(cells.flatMap((c) => c.claims).map((c) => [c.source.text, c.source])).values()];
   const quotes = sources.map((s) => `${s.document} (${s.location}): “${s.text}”`).join(' ');
   return {
+    key: scopeKey(cell.item, cell.status),
     subject: `${cell.item}: ${cell.status === 'overlap' ? 'assigned to two divisions' : cell.status === 'gap' ? 'not assigned to any division' : 'conflicting responsibility'} (${roles})`,
     references: refs(sources),
     question: `The specifications disagree on who will ${roles} ${cell.item.toLowerCase()}. ${quotes}${scope} Please confirm which division carries this scope.`,
@@ -112,6 +127,7 @@ function unclearRfi(u: UnclearSentence, cells: ResponsibilityCell[]): Omit<Rfi, 
   }
   const said = [...byWho].map(([k, roles]) => k.replace('|', ` ${joinRoles(roles)} to `));
   return {
+    key: unclearRfiKey(u),
     subject: `${u.item}: ${u.source.document} doesn't say who carries it`,
     references: refs([u.source, ...others.flatMap((c) => c.claims.map((x) => x.source))]),
     question: `${u.source.document} (${u.source.location}) says: “${u.source.text}” It doesn't say which division furnishes, installs and wires ${u.item.toLowerCase()}.${said.length ? ` Elsewhere, ${said.join('; ')}.` : ''} Please confirm.`,
