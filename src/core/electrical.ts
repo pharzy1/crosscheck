@@ -31,6 +31,9 @@ export const COPPER_75C_AMPACITY: Record<string, number> = {
   '350': 310,
   '400': 335,
   '500': 380,
+  '600': 420,
+  '700': 460,
+  '750': 475,
 };
 
 /** Read the phase conductor size from wire text such as "3#8, #10G", "#12, #12G", "4#4/0" or "3-250 kcmil". */

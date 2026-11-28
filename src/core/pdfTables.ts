@@ -64,6 +64,13 @@ interface Line {
   words: Word[];
 }
 
+/** Highest page number in a word list (a loop, not Math.max(...): spec books run to hundreds of thousands of words). */
+export function lastPage(words: Word[]): number {
+  let n = 0;
+  for (const w of words) if (w.page > n) n = w.page;
+  return n;
+}
+
 const h = (w: Word) => w.bottom - w.top;
 const cx = (w: Word) => (w.x0 + w.x1) / 2;
 
@@ -300,7 +307,7 @@ function titleCaseWords(s: string): string {
   return s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\bVrf\b/g, 'VRF').replace(/\bHvac\b/g, 'HVAC');
 }
 
-export function extractSchedules(words: Word[], pageCount = Math.max(0, ...words.map((w) => w.page))): Extraction {
+export function extractSchedules(words: Word[], pageCount = lastPage(words)): Extraction {
   const mechanical: string[][] = [MECH_HEADER];
   const panels: string[][] = [PANEL_HEADER];
   const provenance: Record<string, Provenance> = {};
@@ -578,7 +585,7 @@ function sideRows(ws: Word[]): SideRow[] {
  * markers, ready for the spec reader. Uses the page number printed in the
  * footer ("23 05 13 - 3" or "Page 211") when there is one.
  */
-export function specTextFrom(words: Word[], pageCount = Math.max(0, ...words.map((w) => w.page))): string {
+export function specTextFrom(words: Word[], pageCount = lastPage(words)): string {
   const out: string[] = [];
   for (let page = 1; page <= pageCount; page++) {
     const lines = toLines(words.filter((w) => w.page === page));

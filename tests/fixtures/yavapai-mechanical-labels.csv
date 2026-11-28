@@ -1,0 +1,73 @@
+Tag,Description,Area Served,Volts,Phase,MCA,MOCP,HP / kW,Sheet,Remarks
+FC-A-1,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-A-2,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-A-3,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-A-4,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-A-5,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-A-6,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-A-7,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-B-1,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-B-2,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-B-3,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-B-4,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-B-5,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-B-6,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-B-7,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-B-8,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-C-1,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-C-2,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-C-3,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-C-4,"VRF fan coil, ducted",Third Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-C-5,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-C-6,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-C-7,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-D-1,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-D-2,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-D-3,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-D-4,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-D-5,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-D-6,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-D-7,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-E-1,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-E-2,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-E-3,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-E-4,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-E-5,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-E-6,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-E-7,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-F-1,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-F-2,"VRF fan coil, ducted",Second Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-F-3,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-F-4,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-F-5,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-F-6,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+FC-F-7,"VRF fan coil, ducted",First Floor,208,3,6,15,,M2.00,TPVFY0x8AM141A
+CU-A1,VRF condensing unit,Roof,208,3,70,110,,M2.00,Chassis 1 of CU-A; schedule gives MCA/MOCP per chassis
+CU-A2,VRF condensing unit,Roof,208,3,70,110,,M2.00,Chassis 2 of CU-A; schedule gives MCA/MOCP per chassis
+CU-B1,VRF condensing unit,Roof,208,3,50,80,,M2.00,Chassis 1 of CU-B; schedule gives MCA/MOCP per chassis
+CU-B2,VRF condensing unit,Roof,208,3,50,80,,M2.00,Chassis 2 of CU-B; schedule gives MCA/MOCP per chassis
+CU-B3,VRF condensing unit,Roof,208,3,50,80,,M2.00,Chassis 3 of CU-B; schedule gives MCA/MOCP per chassis
+CU-C1,VRF condensing unit,Roof,208,3,70,110,,M2.00,Chassis 1 of CU-C; schedule gives MCA/MOCP per chassis
+CU-C2,VRF condensing unit,Roof,208,3,70,110,,M2.00,Chassis 2 of CU-C; schedule gives MCA/MOCP per chassis
+CU-D1,VRF condensing unit,Roof,208,3,66,110,,M2.00,Chassis 1 of CU-D; schedule gives MCA/MOCP per chassis
+CU-D2,VRF condensing unit,Roof,208,3,60,100,,M2.00,Chassis 2 of CU-D; schedule gives MCA/MOCP per chassis
+CU-E1,VRF condensing unit,Roof,208,3,50,80,,M2.00,Chassis 1 of CU-E; schedule gives MCA/MOCP per chassis
+CU-E2,VRF condensing unit,Roof,208,3,50,80,,M2.00,Chassis 2 of CU-E; schedule gives MCA/MOCP per chassis
+CU-E3,VRF condensing unit,Roof,208,3,50,80,,M2.00,Chassis 3 of CU-E; schedule gives MCA/MOCP per chassis
+CU-F1,VRF condensing unit,Roof,208,3,70,110,,M2.00,Chassis 1 of CU-F; schedule gives MCA/MOCP per chassis
+CU-F2,VRF condensing unit,Roof,208,3,70,110,,M2.00,Chassis 2 of CU-F; schedule gives MCA/MOCP per chassis
+BCC-A-1,VRF branch circuit controller (main),Level 3,208,1,,,,M2.00,Rated in kW only
+BCC-A-2,VRF branch circuit controller (sub),Level 2,208,1,,,,M2.00,Rated in kW only
+BCC-A-3,VRF branch circuit controller (sub),Level 2,208,1,,,,M2.00,Rated in kW only
+BCC-C-1,VRF branch circuit controller (main),Level 3,208,1,,,,M2.00,Rated in kW only
+BCC-C-2,VRF branch circuit controller (sub),Level 2,208,1,,,,M2.00,Rated in kW only
+BCC-C-3,VRF branch circuit controller (sub),Level 2,208,1,,,,M2.00,Rated in kW only
+BCC-D-1,VRF branch circuit controller (main),Level 2,208,1,,,,M2.00,Rated in kW only
+BCC-D-2,VRF branch circuit controller (sub),Level 1,208,1,,,,M2.00,Rated in kW only
+BCC-D-3,VRF branch circuit controller (sub),Level 1,208,1,,,,M2.00,Rated in kW only
+BCC-D-4,VRF branch circuit controller (sub),Level 1,208,1,,,,M2.00,Rated in kW only
+BCC-F-1,VRF branch circuit controller (main),Level 2,208,1,,,,M2.00,Rated in kW only
+BCC-F-2,VRF branch circuit controller (sub),Level 1,208,1,,,,M2.00,Rated in kW only
+BCC-F-3,VRF branch circuit controller (sub),Level 1,208,1,,,,M2.00,Rated in kW only
+BCC-F-4,VRF branch circuit controller (sub),Level 1,208,1,,,,M2.00,Rated in kW only
+VFD-1,HX supply fan drive,Roof,208,3,,,7.5 HP,M2.00,"Roof heat exchanger supply fan; VFD by Div 23, installed and wired by electrical"

@@ -9,3 +9,6 @@ OUTREACH.md
 .claude/
 # Real-project validation data: kept local, not published
 validation/
+# Personal brief for planning improvements: stays local
+BRIEF.md
+.sdk/

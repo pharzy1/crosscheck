@@ -207,8 +207,11 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
   }
 
   pairMislabels(findings);
-  findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
-  return { rows, findings, equipmentCount: equipment.length, circuitCount: equipmentCircuits.length };
+  const merged = mergeRepeats(findings, rows);
+  // Within a severity, lead with what changes equipment or protection, then missing feeds, then bookkeeping.
+  const CODE_ORDER: FindingCode[] = ['breaker_exceeds_mocp', 'voltage_mismatch', 'phase_mismatch', 'conductor_undersized', 'unfed_equipment', 'breaker_below_mca', 'shared_breaker_exceeds_mocp', 'orphan_circuit', 'possible_match', 'tag_variant', 'conductor_unknown'];
+  merged.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || CODE_ORDER.indexOf(a.code) - CODE_ORDER.indexOf(b.code));
+  return { rows, findings: merged, equipmentCount: equipment.length, circuitCount: equipmentCircuits.length };
 }
 
 /**
@@ -293,4 +296,35 @@ function pairMislabels(findings: Finding[]) {
     o.detail += ` The mechanical schedule has ${match.tag} with no circuit; ${o.tag} may be ${match.tag} under the wrong tag.`;
     match.detail += ` Panel schedules feed ${o.tag}, which isn't scheduled; it may be this unit under the wrong tag.`;
   }
+}
+
+/**
+ * The same judgement call repeated across many circuits (nine reused 40 A
+ * breakers each feeding fan coils rated 15 A MOCP) is one question for the
+ * engineer, not nine findings. Merge them into one, listing every circuit,
+ * and show that one finding on every unit it covers.
+ */
+function mergeRepeats(findings: Finding[], rows: CoordinationRow[]): Finding[] {
+  const groups = new Map<string, Finding[]>();
+  for (const f of findings) {
+    if (f.code !== 'shared_breaker_exceeds_mocp') continue;
+    const m = /one (\d+) A breaker feeds \d+ units rated (\d+) A MOCP/.exec(f.title);
+    if (!m) continue;
+    const k = `${m[1]}|${m[2]}`;
+    groups.set(k, [...(groups.get(k) ?? []), f]);
+  }
+  const replaced = new Map<Finding, Finding>();
+  for (const [k, fs] of groups) {
+    if (fs.length < 2) continue;
+    const [breaker, mocp] = k.split('|');
+    const circuits = fs.map((f) => f.title.split(':')[0]!.replace(/^Panel /, ''));
+    const head = fs[0]!;
+    head.title = `${fs.length} circuits: one ${breaker} A breaker each feeds several units rated ${mocp} A MOCP`;
+    head.detail = `${circuits.join('; ')}. Each breaker feeds a group of units whose nameplate allows at most ${mocp} A of overcurrent protection (NEC 440.22). Grouping can be acceptable where the manufacturer permits it; confirm that, or show individual protection at each unit. One question covers all ${fs.length} circuits.`;
+    head.evidence = fs.flatMap((f) => f.evidence.slice(0, 1));
+    for (const f of fs.slice(1)) replaced.set(f, head);
+  }
+  if (replaced.size === 0) return findings;
+  for (const r of rows) r.findings = [...new Set(r.findings.map((f) => replaced.get(f) ?? f))];
+  return findings.filter((f) => !replaced.has(f));
 }

@@ -2,9 +2,9 @@ import react from '@vitejs/plugin-react';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 
-const MAX_BODY = 64 * 1024;
+const MAX_BODY = 512 * 1024;
 
 function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -28,11 +28,17 @@ function readJson(req: IncomingMessage): Promise<unknown> {
   });
 }
 
-/** Serves POST /api/resolve from the dev and preview servers. The Anthropic SDK is loaded only when a request arrives. */
-function resolveApi(): Plugin {
+/** Routes served from the dev and preview servers; each handler module is loaded only when a request arrives. */
+const ROUTES: Record<string, { file: string; fn: string }> = {
+  '/api/resolve': { file: 'resolve.ts', fn: 'handleResolve' },
+  '/api/extract': { file: 'extract.ts', fn: 'handleExtract' },
+};
+
+function apiRoutes(): Plugin {
   let root = process.cwd();
   const handler = async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
-    if (req.url !== '/api/resolve') return next();
+    const route = ROUTES[req.url ?? ''];
+    if (!route) return next();
     const send = (status: number, json: unknown) => {
       res.statusCode = status;
       res.setHeader('content-type', 'application/json');
@@ -45,22 +51,18 @@ function resolveApi(): Plugin {
     } catch {
       return send(400, { error: 'Malformed request.' });
     }
-    if (!process.env.ANTHROPIC_API_KEY) return send(503, { error: 'Reviewer suggestions are turned off: set ANTHROPIC_API_KEY on the server to enable them. This sentence stays an RFI.' });
     try {
       // Imported at request time from the project root, so the config bundle never needs the SDK.
-      const mod = (await import(/* @vite-ignore */ pathToFileURL(join(root, 'server', 'resolve.ts')).href)) as {
-        handleResolve: (body: unknown) => Promise<{ status: number; json: unknown }>;
-      };
-      const { handleResolve } = mod;
-      const out = await handleResolve(body);
+      const mod = (await import(/* @vite-ignore */ pathToFileURL(join(root, 'server', route.file)).href)) as Record<string, (body: unknown) => Promise<{ status: number; json: unknown }>>;
+      const out = await mod[route.fn]!(body);
       send(out.status, out.json);
     } catch (e) {
       console.error(e);
-      send(500, { error: 'The suggestion service failed. Check the server log.' });
+      send(500, { error: 'The service failed. Check the server log.' });
     }
   };
   return {
-    name: 'crosscheck-resolve-api',
+    name: 'crosscheck-api',
     configResolved: (config) => {
       root = config.root;
     },
@@ -69,6 +71,9 @@ function resolveApi(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), resolveApi()],
+export default defineConfig(({ mode }) => {
+  // Server-side secrets from .env.local (never exposed to the browser: no VITE_ prefix).
+  const env = loadEnv(mode, process.cwd(), '');
+  if (env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_API_KEY) process.env.ANTHROPIC_API_KEY = env.ANTHROPIC_API_KEY;
+  return { plugins: [react(), apiRoutes()] };
 });

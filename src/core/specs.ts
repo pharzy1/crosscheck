@@ -26,6 +26,8 @@ export const ITEMS: { item: string; pattern: RegExp }[] = [
   { item: 'Control wiring', pattern: /\bcontrol\s+wiring\b/i },
   { item: 'Power to control panels', pattern: /\bpower\s+to\s+(?:building\s+automation\s+)?control\s+panels\b/i },
   { item: 'Duct smoke detectors', pattern: /\bduct(?:[\s-]mounted)?\s+smoke\s+detectors?\b/i },
+  // Real spec language: "Controlled Equipment Power Wiring shall be furnished and installed under Division 26."
+  { item: 'Power wiring to controlled equipment', pattern: /\b(?:controlled\s+)?equipment\s+power\s+wiring\b|\bpower\s+wiring\s+(?:to|for)\s+(?:controlled\s+|mechanical\s+)?equipment\b/i },
 ];
 
 const ROLE_WORDS: Record<string, Role[]> = {
@@ -162,8 +164,11 @@ export function extractResponsibilities(sentences: SpecSentence[]): SpecReading 
     const qualifier = /\b(unless\s+[^.,;]+|except\s+[^.,;]+|where\s+[^.,;]+)/i.exec(s.text)?.[1] ?? null;
     const found = [...s.text.matchAll(CLAIM)];
     if (found.length === 0) {
-      // Only a sentence about who does the work is unclear; "motors used with VFDs shall be inverter-duty" is not.
-      if (/\bshall\b/i.test(s.text) && /\b(furnish|provid|install|wir(?:e|ed|ing)\b|connect|suppl|coordinat|responsib)/i.test(s.text)) {
+      // Only a sentence about who does the work is unclear: it must name a duty and a party but not say plainly who.
+      // "Control wiring shall be installed separate from power wiring" names no party, so it is a product rule, not a gap.
+      const duty = /\b(furnish|provid|install|connect|suppl|coordinat|responsib)/i.test(s.text);
+      const party = /\b(Division\s+\d{2}|contractor|by\s+others|owner|trades?)\b/i.test(s.text);
+      if (/\bshall\b/i.test(s.text) && duty && party) {
         for (const item of items) unclear.push({ item, source, section: s.section, sectionDivision: s.sectionDivision });
       }
       continue;

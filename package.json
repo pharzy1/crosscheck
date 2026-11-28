@@ -2,7 +2,7 @@
   "name": "crosscheck",
   "version": "0.1.0",
   "private": true,
-  "description": "Mechanical–electrical coordination check for construction bid sets: equipment vs panel schedules, and who furnishes, installs and wires what across Divisions 23, 26 and 28.",
+  "description": "Mechanical\u2013electrical coordination check for construction bid sets, read straight from the drawing PDFs: equipment vs panel schedules, and who furnishes, installs and wires what.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json",
     "lint": "eslint .",
     "test": "node --test \"tests/**/*.test.ts\"",
-    "eval": "node scripts/eval.ts"
+    "eval": "node scripts/eval.ts",
+    "eval:ai": "node --env-file-if-exists=.env.local scripts/eval-ai.ts"
   },
   "dependencies": {
     "react": "^19.2.0",

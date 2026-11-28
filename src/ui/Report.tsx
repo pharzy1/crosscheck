@@ -44,11 +44,11 @@ export function Report({ a, project, diff, onClose }: { a: Analysis; project: st
 
         <dl className="report-stats">
           <div>
-            <dt>Must fix</dt>
+            <dt>Conflicts</dt>
             <dd>{f.filter((x) => x.severity === 'must-fix').length}</dd>
           </div>
           <div>
-            <dt>To check</dt>
+            <dt>To verify</dt>
             <dd>{f.filter((x) => x.severity === 'check').length}</dd>
           </div>
           <div>
@@ -95,7 +95,7 @@ export function Report({ a, project, diff, onClose }: { a: Analysis; project: st
                   <tr key={x.id}>
                     <th scope="row">{x.tag}</th>
                     <td>
-                      <span className={`report-badge badge badge-${x.severity}`}>{x.severity === 'must-fix' ? 'Must fix' : 'Check'}</span> {x.title}
+                      <span className={`report-badge badge badge-${x.severity}`}>{x.severity === 'must-fix' ? 'Conflict' : 'Verify'}</span> {x.title}
                     </td>
                     <td className="report-src">{x.evidence.map((s) => `${s.document}, ${s.location}`).join('; ')}</td>
                   </tr>

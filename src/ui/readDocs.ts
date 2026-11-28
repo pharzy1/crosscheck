@@ -1,6 +1,7 @@
 import type { BidSet } from '../core/analyze.ts';
 import { InputFormatError, parseCsv } from '../core/csv.ts';
-import { extractSchedules, MECH_HEADER, PANEL_HEADER, specTextFrom, type FoundTable, type Provenance } from '../core/pdfTables.ts';
+import { pagePrompt, pageWordList, schedulePages, verifyReading, type PageReading, type Rejected } from '../core/aiTables.ts';
+import { extractSchedules, MECH_HEADER, PANEL_HEADER, specTextFrom, type FoundTable, type Provenance, type Word } from '../core/pdfTables.ts';
 import { parseMechanicalSchedule, parsePanelSchedules } from '../core/schedules.ts';
 import { readXlsxRows } from '../core/xlsx.ts';
 import { openPdf, pdfWords, type PdfDoc } from './pdf.ts';
@@ -23,6 +24,22 @@ export interface ReadResult {
   tables: (FoundTable & { docName: string })[];
   notes: string[];
   ms: number;
+  /** The AI reader: which pages it read, and every cell it returned that failed verification. */
+  ai: { pages: number[]; rejected: (Rejected & { docName: string })[]; off: string | null };
+}
+
+/** Pages the layout reader couldn't make sense of but that clearly hold schedules: read them with the AI reader. */
+async function readWithAi(words: Word[], pageCount: number, done: Set<number>, sheetOf: (p: number) => string) {
+  const pages = schedulePages(words, pageCount).filter((p) => !done.has(p));
+  const out: { page: number; mechanical: string[][]; panels: string[][]; provenance: Record<string, Provenance>; rejected: Rejected[] }[] = [];
+  for (const p of pages) {
+    const pw = pageWordList(words, p);
+    const res = await fetch('/api/extract', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: pagePrompt(pw) }) });
+    const body = (await res.json().catch(() => ({}))) as { reading?: PageReading; error?: string };
+    if (!res.ok || !body.reading) return { pages: out.map((o) => o.page), out, off: body.error ?? `The AI schedule reader couldn't be reached (${res.status}).` };
+    out.push({ page: p, ...verifyReading(body.reading, pw, p, sheetOf(p)) });
+  }
+  return { pages, out, off: null };
 }
 
 const isPdf = (f: InFile) => /\.pdf$/i.test(f.name) || new TextDecoder().decode(f.data.slice(0, 5)) === '%PDF-';
@@ -50,7 +67,8 @@ function canonicalPanels(rows: string[][]): string[][] {
 }
 
 /** Read drawings (PDF) or schedules (CSV/Excel), and specs (PDF or text), into one bid set. */
-export async function readDocuments(drawings: InFile[], specs: InFile[]): Promise<ReadResult> {
+/** `useAi`: send sheets the layout rules can't read to the AI reader. Off unless the user asks, since it spends API credits. */
+export async function readDocuments(drawings: InFile[], specs: InFile[], useAi = false): Promise<ReadResult> {
   const t0 = performance.now();
   const mechanical: string[][] = [];
   const panels: string[][] = [];
@@ -58,17 +76,31 @@ export async function readDocuments(drawings: InFile[], specs: InFile[]): Promis
   const provenance: ReadResult['provenance'] = {};
   const tables: ReadResult['tables'] = [];
   const notes: string[] = [];
+  const ai: ReadResult['ai'] = { pages: [], rejected: [], off: null };
 
   for (const f of drawings) {
     if (isPdf(f)) {
       const doc = await openPdf(f.data);
-      const x = extractSchedules(await pdfWords(doc), doc.numPages);
+      const words = await pdfWords(doc);
+      const x = extractSchedules(words, doc.numPages);
       const index = pdfs.push({ name: f.name, doc }) - 1;
       mechanical.push(...x.mechanical.slice(1));
       panels.push(...x.panels.slice(1));
       for (const [k, p] of Object.entries(x.provenance)) provenance[k] = { ...p, doc: index };
       tables.push(...x.tables.map((t) => ({ ...t, docName: f.name })));
-      if (x.tables.length === 0) {
+      const sheetOf = (p: number) => x.tables.find((t) => t.page === p)?.sheet ?? `p. ${p}`;
+      const viaAi = useAi ? await readWithAi(words, doc.numPages, new Set(x.tables.map((t) => t.page)), sheetOf) : { pages: [], out: [], off: null };
+      ai.pages.push(...viaAi.pages);
+      ai.off ??= viaAi.off;
+      for (const o of viaAi.out) {
+        mechanical.push(...o.mechanical);
+        panels.push(...o.panels);
+        for (const [k, p] of Object.entries(o.provenance)) provenance[k] ??= { ...p, doc: index };
+        ai.rejected.push(...o.rejected.map((r) => ({ ...r, docName: f.name })));
+        if (o.mechanical.length) tables.push({ kind: 'equipment', title: 'Equipment schedule (AI-read, every value verified)', sheet: o.mechanical[0]![9] ?? `p. ${o.page}`, page: o.page, rows: o.mechanical.length, docName: f.name });
+        for (const name of new Set(o.panels.map((r) => r[0]!))) tables.push({ kind: 'panel', title: `Panel ${name} (AI-read, every value verified)`, sheet: `p. ${o.page}`, page: o.page, rows: o.panels.filter((r) => r[0] === name).length, docName: f.name });
+      }
+      if (x.tables.length === 0 && viaAi.out.every((o) => !o.mechanical.length && !o.panels.length)) {
         notes.push(
           x.imageOnlyPages.length === x.pages
             ? `${f.name} is scanned (no text layer), so its schedules can't be read. Export the drawings to PDF from CAD, or upload the schedules as CSV or Excel.`
@@ -100,8 +132,8 @@ export async function readDocuments(drawings: InFile[], specs: InFile[]): Promis
     }
   }
 
-  if (mechanical.length === 0) throw new InputFormatError(notes[0] ?? 'No mechanical equipment schedule found. Add the mechanical drawings or an equipment schedule file.');
-  if (panels.length === 0) throw new InputFormatError(notes[0] ?? 'No panel schedules found. Add the electrical drawings or a panel schedule file.');
+  if (mechanical.length === 0) throw new InputFormatError((ai.off && ai.pages.length === 0 ? `${ai.off} ` : '') + (notes[0] ?? 'No mechanical equipment schedule found. Add the mechanical drawings or an equipment schedule file.'));
+  if (panels.length === 0) throw new InputFormatError((ai.off && ai.pages.length === 0 ? `${ai.off} ` : '') + (notes[0] ?? 'No panel schedules found. Add the electrical drawings or a panel schedule file.'));
   return {
     set: { mechanical: [MECH_HEADER, ...mechanical], panels: [PANEL_HEADER, ...panels], specs: specText },
     pdfs,
@@ -109,6 +141,7 @@ export async function readDocuments(drawings: InFile[], specs: InFile[]): Promis
     tables,
     notes,
     ms: performance.now() - t0,
+    ai,
   };
 }
 

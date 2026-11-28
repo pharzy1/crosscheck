@@ -1,92 +1,54 @@
 # Crosscheck
 
-**Live demo:** _deploying_
+Mechanical–electrical coordination for construction bid sets, read straight from the drawing PDFs.
 
-Mechanical–electrical coordination for construction bid sets. Crosscheck reads the mechanical equipment schedule, the panel schedules and the Division 23/26/28 spec sections, and answers the two questions estimators otherwise answer by hand with a highlighter:
+Drop in the mechanical and electrical drawings (and the spec book, if you have it). Crosscheck finds the equipment and panel schedules on the sheets and answers two questions estimators otherwise answer with a highlighter:
 
-1. **Does every piece of equipment have the right circuit?** Voltage and phase delivered by the breaker, breaker between the nameplate MCA and MOCP, conductors that carry the MCA, equipment with no circuit, and circuits for equipment that no longer exists.
-2. **Does every trade know it's theirs?** Who furnishes, installs and wires disconnects, starters, VFDs, control wiring, power to control panels and duct smoke detectors, section by section, with **gaps** (each section hands it to another trade, so nobody prices it) and **overlaps** (two divisions both price it).
+1. **Does every piece of equipment have the right circuit?** Voltage and phase delivered by the breaker; breaker between the nameplate MCA and MOCP; conductors that carry the MCA; equipment with no circuit; circuits for equipment that isn't scheduled; tags written two ways.
+2. **Does every trade know it's theirs?** Who furnishes, installs and wires interface items across Divisions 23, 26 and 28, and where the sections disagree.
 
-Every finding shows both documents side by side with the fields it rests on marked, and every problem becomes a pre-bid RFI that cites its sources.
+Every finding shows both documents side by side, and **View on the drawing** opens the actual sheet with the row outlined and the values the finding rests on marked in red. Every problem becomes a pre-bid RFI that cites its sources.
 
-**It reads the drawings themselves.** Drop in the mechanical and electrical drawing PDFs and the spec book: Crosscheck finds the equipment and panel schedules on the sheets, rebuilds each table from where its text sits, and keeps every value tied to its sheet and position. **View on the drawing** opens the sheet with the row outlined and the values the finding rests on marked in red, so the PDF stays the check.
+## On a real bid set
 
-Then it does the work a subcontractor does next:
-
-- **Scope letter.** Pick your trade (Division 26, 23 or 28) and get a draft of the inclusions, exclusions and clarifications for your bid. Each line cites the section and paragraph and points at its RFI. For every gap or overlap you choose whether your price carries it; disagreements default to *include*, because if both trades exclude an overlap it becomes a gap.
-- **Addenda.** Load the next issue and see which problems it resolved, which are still open and which it created, every schedule value that moved, and every scope assignment that changed. The sample Addendum 1 fixes five problems, creates a new one (CU-2 was upsized without upsizing its breaker), closes the disconnect gap and opens a new one for duct smoke detectors.
-- **Coordination report.** One printable page for the estimator or PM: counts, schedule conflicts, scope disputes and the RFIs to send.
-
-## Why
-
-Coordination misses are found in the field, as change orders: a 60 A breaker on a unit with a 50 A MOCP, a 115 V fan on a 2-pole 208 V circuit, a disconnect that Division 23 says is electrical's and Division 26 says is mechanical's. They are cheap to catch before bid day and expensive after award.
-
-## Results on the sample bid set
-
-The sample is a synthetic three-story medical office building: 23 scheduled units, five panels, seven spec sections, with errors planted and hand-labelled in [`public/samples/truth.json`](public/samples/truth.json).
+Yavapai County HVAC Upgrades, Fair Street (Prescott, AZ): 39 sheets of public construction documents, hosted unchanged in `public/real/` with a link to the [official posting](https://www.yavapaiaz.gov/files/sharedassets/public/v/1/bids/facilites/hvac-system-upgrade/11.6.24-fair-street-hvac-upgrades.pdf). The app opens on it.
 
 ```
 npm run eval
-Schedule findings     8/8 caught, 0 false alarms
-Responsibility matrix 14/14 cells correct
-Unclear sentences     1/1 caught, 0 false alarms
-RFIs drafted          11
+  read 8 schedules in 19 ms
+  units     72/72 match the hand transcription (volts, phase, MCA, MOCP)
+  circuits  30/30 equipment circuits match (breaker, poles)
+  findings  8/8 match the findings from the transcription
 ```
 
-The disconnect switch gap alone affects 12 scheduled units.
+Possible conflicts it reports, each confirmed on the sheets by hand:
 
-### From PDF
+- a condensing-unit chassis rated 100 A MOCP on sheet M2.00, fed by a 110 A breaker on switchboard DPRA (E7.00)
+- two scheduled units with no circuit, and two circuits for units that aren't scheduled; Crosscheck pairs them as likely the same units under the wrong tags
+- ten reused 40 A breakers each feeding fan coils rated 15 A MOCP, raised as one question: confirm the manufacturer permits grouping
+- a tag typo on a panel schedule
 
-The **Bid set (PDF)** view reads the same project from `public/samples/bid-set-drawings.pdf` (4 sheets) and `bid-set-specs.pdf` (9 pages), with no spreadsheets, and gets the same answers: 8/8 findings, 14/14 responsibility cells, the unclear sentence, 11 RFIs.
+They are conflicts between documents to verify, not verdicts on the design: the engineer of record decides.
 
-The reader handles what real CAD exports look like, tested on a public 39-sheet HVAC retrofit bid set (read in about 0.4 s in the browser):
+## How it reads drawings
 
-- equipment schedules whose headers sit in tall cells above and below the header line, and several schedules side by side on one sheet
-- two-sided panelboard schedules (odd circuits left, even right) and switchboard schedules with frame and trip columns
-- condensing units with MCA/MOCP per chassis, fed as CU-A1, CU-A2 on the switchboard
-- several fan coils on one breaker ("FC-D-6, FC-D-7, FC-D-8, FC-E-3")
-- sheets stored rotated, text stored one character at a time, title-block lettering on the same line as a header
+CAD exports keep every piece of text at its position on the sheet. The **layout reader** rebuilds schedules from that geometry: column tables, two-sided panelboards, switchboards, MCA/MOCP listed per chassis, several units on one breaker, rotated sheets, text stored one character at a time. Every value keeps its page and box.
 
-Scanned drawings have no text layer; Crosscheck says so instead of guessing.
+Real drawing sets lay schedules out every way imaginable, so pages the layout reader can't parse go to the **AI reader** (Claude). The model never writes a value: it returns word IDs from the PDF's own text layer, and the code rebuilds each value from those words and checks it is one contiguous phrase on the sheet, that numbers parse and tags look like tags. Anything that fails is rejected and listed, never used. Scanned drawings have no text layer; Crosscheck says so instead of guessing.
 
-### At scale
+`npm run eval:ai` runs the AI reader on the real sets in `validation/` and scores it against hand labels where they exist (responses are cached, so re-runs are free). It needs an `ANTHROPIC_API_KEY` in `.env.local`.
 
-The **At scale** view generates a 13-story tower (292 units on 28 panels), sizes every circuit correctly, then plants four of each error at random. The schedules use the mixed formatting real ones do: `3-#8 & 1-#12G`, `40A`, `40/3`, `480/277V, 3Ø, 4W`, tags written `EF 3-01` or `VAV3-07`. Because the generator knows what it planted, accuracy is measured, not eyeballed:
-
-```
-seed 1     292 units, 28 panels: 28/28 caught, 0 false alarms, 2.7 ms
-seed 7     292 units, 28 panels: 28/28 caught, 0 false alarms, 1.8 ms
-seed 42    292 units, 28 panels: 28/28 caught, 0 false alarms, 1.7 ms
-seed 99    292 units, 28 panels: 28/28 caught, 0 false alarms, 1.3 ms
-seed 2026  292 units, 28 panels: 28/28 caught, 0 false alarms, 1.7 ms
-```
-
-## How it decides
+## Checks
 
 | Check | Rule |
 | --- | --- |
-| Voltage | Nameplate to system: 460 V → 480 V, 200/208 V → 208 V, 115 V → 120 V, 277 V → 277 V. A 2-pole breaker on 208Y/120 V delivers 208 V; a 1-pole delivers 120 V. A 230 V-only unit on 208 V is flagged to confirm. |
+| Voltage | Nameplate to system: 460 V → 480 V, 200/208 V → 208 V, 115 V → 120 V, 277 V → 277 V; a 2-pole breaker on 208Y/120 V delivers 208 V. A 230 V-only unit on 208 V is flagged to confirm. |
 | Phase | Three-phase equipment needs a 3-pole breaker on a three-phase panel. |
-| Breaker | At most the nameplate MOCP (NEC 440.22), at least the MCA. |
+| Breaker | At most the nameplate MOCP (NEC 440.22), at least the MCA. Several units on one breaker: confirm the manufacturer allows it. |
 | Conductors | 75 °C copper ampacity (NEC Table 310.16) at least the MCA. |
-| Tags | `EF1`, `EF-1` and `ef-1` match; a variant is noted so both schedules can use one tag. |
-| Responsibility | Reads phrases such as “furnished and installed by Division 26” or “wired under this Division”. *This Division* means the section's own division. |
-| Unclear language | A sentence that names an item and a duty but no party (“shall be coordinated with the mechanical contractor as required”) becomes an RFI. |
+| Responsibility | Phrases such as "furnished and installed under Division 26"; *this Division* means the section's own division. |
 
-Rules fire only when the numbers clearly disagree. It flags what to verify; the engineer of record decides.
-
-### Ask Reviewer
-
-For unclear spec sentences, **Ask Reviewer** sends that one sentence to Claude, which must quote the sentence word for word for every claim it makes. Readings whose quotes aren't in the sentence are discarded, and a person accepts a reading before it changes the matrix. Without an `ANTHROPIC_API_KEY`, the feature is off and the sentence stays an RFI.
-
-## Your own documents
-
-**Check your own documents** takes:
-
-- Drawings as PDF (exported from CAD), or the schedules as CSV or Excel. Equipment schedules need Tag, Volts, Phase, MCA and MOCP; panel schedules need a row per circuit. Title rows above the header are fine.
-- Specifications (optional), as PDF or text: Divisions 23, 26 and 28.
-
-Tick **This is an addendum** to compare the upload with what's loaded. Files are read in the browser.
+Verify code citations against the edition adopted for the project.
 
 ## Development
 
@@ -94,13 +56,13 @@ Node 24 or later.
 
 ```
 npm install
-npm run dev        # http://localhost:5173
-npm test
+npm run dev
+npm test          # tests run on real public documents only
 npm run eval
 npm run lint && npm run typecheck && npm run build
 ```
 
-`src/core` has no UI or network code: schedule parsing, electrical rules, the spec reader and RFI drafting are plain functions with tests in `tests/`.
+`src/core` has no UI or network code. Test fixtures are word positions and hand transcriptions from the Yavapai County sheets, and pages from the Delcastle Technical High School HVAC renovation spec book (Delaware), both public bid documents.
 
 ## License
 

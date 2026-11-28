@@ -2,7 +2,8 @@ import { useState } from 'react';
 import type { CoordinationRow, Finding, FindingCode, Severity } from '../core/types.ts';
 import { SourceCard } from './Evidence.tsx';
 
-const SEVERITY_LABEL: Record<Severity, string> = { 'must-fix': 'Must fix', check: 'Check', info: 'Note' };
+// Findings are conflicts between documents to verify, not verdicts on the engineer's design.
+const SEVERITY_LABEL: Record<Severity, string> = { 'must-fix': 'Conflict', check: 'Verify', info: 'Note' };
 const RANK: Record<Severity, number> = { 'must-fix': 0, check: 1, info: 2 };
 
 export function worst(findings: Finding[]): Severity | null {

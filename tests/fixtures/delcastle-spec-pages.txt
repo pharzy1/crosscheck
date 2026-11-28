@@ -1,0 +1,138 @@
+--- page 223 ---
+DELCASTLE TECHNICAL HIGH SCHOOL Issued for Bid
+HVAC RENOVATIONS - BID PHASE 4 March 6, 2023
+SECTION 23 0951 - BAS BASIC MATERIALS, INTERFACE DEVICES, AND SENSORS
+PART 1 - GENERAL
+1.1 SECTION INCLUDES
+A. Wiring
+B. Control Panels
+C. Nameplates
+D. Testing Equipment
+1.2 RELATED DOCUMENTS
+A. Section 23 09 50 - Building Automation System (BAS) General
+B. Section 23 09 53 - BAS Field Panels
+C. Section 23 09 54 - BAS Communications Devices
+D. Section 23 09 55 - BAS Software
+E. Section 23 09 58 - Sequences of Operation
+F. Section 23 09 59 - BAS Commissioning
+1.3 DESCRIPTION OF WORK
+A. Refer to Section 23 09 50 for general requirements.
+B. Refer to other Division 23 sections for installation of instrument wells, valve bodies, and
+dampers in mechanical systems; not work of this section.
+C. Provide the following electrical work of this section, complying with requirements of Division
+26 sections:
+1. Control wiring between field-installed controls, indicating devices, and unit control
+panels.
+2. Interlock wiring between electrically interlocked devices, sensors, and between a hand or
+auto position of motor starters as indicated for all mechanical and controls.
+3. Wiring associated with indicating and alarm panels (remote alarm panels) and
+connections to their associated field devices.
+4. All other necessary wiring for fully complete and functional control system as specified.
+1.4 WORK BY OTHERS
+A. Control Valves furnished under this section shall be installed under the applicable piping
+section under the direction of Section 23 09 51 Contractor who will be fully responsible for the
+proper operation of the valve.
+B. Control Dampers furnished under this section shall be installed under the applicable air
+distribution or air handling equipment section under the direction of Section 23 09 51
+Contractor who will be fully responsible for the proper operation of the damper
+C. Water Pressure Taps, Thermal Wells, Flow Switches, Flow Meters, etc. that will have wet
+surfaces, shall be installed under the applicable piping Section under the direction of Section
+23 09 51 Contractor who will be fully responsible for the proper installation and application.
+D. Controlled Equipment Power Wiring shall be furnished and installed under Division 26.
+Where control involves 120V control devices controlling 120V equipment, Division 26
+Contractor shall extend power wiring to the equipment. Section 23 09 51 Contractor shall
+extend it from the equipment to the control device.
+BAS BASIC MATERIALS, INTERFACE DEVICES, AND SENSORS 23 0951 - 1
+--- page 224 ---
+DELCASTLE TECHNICAL HIGH SCHOOL Issued for Bid
+HVAC RENOVATIONS - BID PHASE 4 March 6, 2023
+PART 2 - PRODUCTS
+2.1 MATERIALS AND EQUIPMENT
+A. General: Provide electronic control products in sizes and capacities indicated, consisting of
+valves, dampers, thermostats, clocks, controllers, sensors, and other components as required for
+complete installation and reviewed and approved by the Owner. Except as otherwise indicated,
+provide manufacturer's standard materials and components as published in their product
+information; designed and constructed as recommended by manufacturer, and as required for
+application indicated.
+B. Communication Wiring: All wiring shall be in accordance with National Electrical Codes.
+1. Contractor shall supply all communication wiring between Building Controllers, Routers,
+Gateways, AAC's, ASC's and local and remote peripherals (e.g., operator workstations,
+printers, and modems).
+2. Local Supervisory LAN: For any portions of this network required under this section of
+the specification, contractor shall use Fiber or Category 6 of standard TIA/EIA
+(100/1000BaseT). Network shall be run with no splices and separate from any wiring
+over thirty (30) volts.
+3. Primary and Secondary roller LANs: Communication wiring shall be individually 100%
+shielded pairs per manufacturers recommendations for distances installed, with overall
+PVC cover, Class 2, plenum-rated run with no splices and separate from any wiring over
+thirty (30) volts. Shield shall be terminated and wiring shall be grounded as
+recommended by BC manufacturer.
+C. Signal Wiring: Contractor shall run all signal wiring in accordance with National Electric
+Codes and Division 26 of this Specification.
+1. Signal wiring to all field devices, including, but not limited to, all sensors, transducers,
+transmitters, switches, etc. shall be twisted, 100% shielded pair, minimum 18-gauge wire,
+with PVC cover. Signal wiring shall be run with no splices and separate from any wiring
+above thirty (30) volts.
+2. Signal wiring shield shall be grounded at controller end only unless otherwise
+recommended by the controller manufacturer.
+D. Low Voltage Analog Output Wiring: Contractor shall run all low voltage control wiring in
+accordance with National Electric Codes and Division 26 of this Specification.
+1. Low voltage control wiring shall be minimum 16-gauge, twisted pair, 100% shielded,
+with PVC cover, Class 2 plenum-rated. Low voltage control wiring shall be run with no
+splices separate from any wiring above thirty (30) volts.
+E. Control Panels: Provide control panels with suitable brackets for wall mounting for each
+control system. Locate panel adjacent to systems served.
+1. Fabricate panels of 16-gage furniture-grade steel, or 6063-T5 extruded aluminum alloy,
+totally enclosed on four sides, with hinged door and keyed lock, with manufacturer's
+standard shop- painted finish and color.
+2. Provide UL-listed cabinets for use with line voltage devices.
+3. Control panel shall be completely factory wired and piped, and all electrical connections
+made to a terminal strip. Control panel shall have standard manufacturer's color.
+4. All gauges and control components shall be identified by means of nameplates.
+5. All control tubing and wiring shall be run neatly and orderly in open slot wiring duct with
+cover.
+BAS BASIC MATERIALS, INTERFACE DEVICES, AND SENSORS 23 0951 - 2
+--- page 226 ---
+DELCASTLE TECHNICAL HIGH SCHOOL Issued for Bid
+HVAC RENOVATIONS - BID PHASE 4 March 6, 2023
+B. Control Wiring: The term "control wiring" is defined to include providing of wire, conduit and
+miscellaneous materials as required for mounting and connection of electric control devices.
+1. Wiring System: Install complete wiring system for electric control systems. Conceal
+wiring except in mechanical rooms and areas where other conduit and piping are exposed.
+Installation of wiring shall generally follow building lines. Install in accordance with
+National Electrical Code and Division 16 of this Specification. Fasten flexible
+conductors bridging cabinets and doors, neatly along hinge side, and protect against
+abrasion. Tie and support conductors neatly.
+2. Control Wiring Conductors: Install control wiring conductors, without splices between
+terminal points, color-coded. Install in neat workmanlike manner, securely fastened.
+Install in accordance with National Electrical Code and Division 16 of this Specification.
+3. Communication wiring, signal wiring and low voltage control wiring shall be installed
+separate from any wiring over thirty (30) volts. Signal wiring shield shall be grounded at
+controller end only, unless otherwise recommended by the controller manufacturer.
+4. All WAN and LAN Communication wiring shield shall be terminated as recommended by
+controller manufacturer. All WAN and LAN Communication wiring shall be labeled with
+a network number, device ID at each termination and shall correspond with the WAN and
+LAN system architecture and floor plan submittals.
+5. Install all control wiring external to panels in electric metallic tubing or raceway.
+However, communication wiring, signal wiring and low voltage control wiring may be
+run without conduit in concealed, accessible locations if noise immunity is ensured.
+Contractor will be fully responsible for noise immunity and rewire in conduit if electrical
+or RF noise affects performance. Accessible locations are defined as areas inside
+mechanical equipment enclosures, such as heating and cooling units, instrument panels
+etc.; in accessible pipe chases with easy access, or suspended ceilings with easy access.
+Installation of wiring shall generally follow building lines. Run in a neat and orderly
+fashion, bundled where applicable, and completely suspended (strapped to rigid elements
+or routed through wiring rings) away from areas of normal access. Tie and support
+conductors neatly with suitable nylon ties. Conductors shall not be supported by the
+ceiling system or ceiling support system. Conductors shall be pulled tight and be installed
+as high as practically possible in ceiling cavities. Wiring shall not be laid on the ceiling
+or duct. Conductors shall not be installed between the top cord of a joist or beam and the
+bottom of roof decking. Contractor shall be fully responsible for noise immunity and
+rewire in conduit if electrical or RF noise affects performance.
+6. Number-code or color-code conductors appropriately for future identification and
+servicing of control system. Code shall be as indicated on approved installation drawings.
+C. Cutting and Patching Insulation: Repair insulation to maintain integrity of insulation and vapor
+barrier jacket. Use hydraulic insulating cement to fill voids and finish with material matching
+or compatible with adjacent jacket material.
+END OF SECTION
+BAS BASIC MATERIALS, INTERFACE DEVICES, AND SENSORS 23 0951 - 4
