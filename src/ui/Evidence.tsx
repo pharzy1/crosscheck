@@ -16,7 +16,7 @@ const FIELDS: Record<FindingCode, RegExp> = {
 };
 
 /** One document's row, field by field, with the fields the findings rest on marked. */
-export function SourceCard({ source, codes, label }: { source: SourceRef; codes: FindingCode[]; label: string }) {
+export function SourceCard({ source, codes, label, onShow }: { source: SourceRef; codes: FindingCode[]; label: string; onShow?: () => void }) {
   const fields = source.text.split(' · ').map((f) => {
     const i = f.indexOf(': ');
     return i < 0 ? { name: '', value: f } : { name: f.slice(0, i), value: f.slice(i + 2) };
@@ -29,6 +29,11 @@ export function SourceCard({ source, codes, label }: { source: SourceRef; codes:
         <span className="source-doc">{source.document}</span>
         <span className="source-loc">{source.location}</span>
       </figcaption>
+      {onShow && (
+        <button type="button" className="btn btn-small sheet-link" onClick={onShow}>
+          View on the drawing
+        </button>
+      )}
       <dl className="fields">
         {fields.map((f, i) => (
           <div key={i} className={marked(f.name) ? 'field-row field-marked' : 'field-row'}>

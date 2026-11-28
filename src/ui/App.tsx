@@ -6,7 +6,7 @@ import { evaluate } from '../core/evaluate.ts';
 import { scopeLetter, type Carry, type Trade } from '../core/scope.ts';
 import { generateProject } from '../core/synthetic.ts';
 import type { FindingCode, ResponsibilityClaim, UnclearSentence } from '../core/types.ts';
-import { readXlsxRows, XlsxError } from '../core/xlsx.ts';
+import { XlsxError } from '../core/xlsx.ts';
 import { buildRequest, type Reading } from '../llm/request.ts';
 import { Changes } from './Changes.tsx';
 import { CoordinationTable, RowDetail } from './Coordination.tsx';
@@ -14,9 +14,12 @@ import { Report } from './Report.tsx';
 import { CellDetail, cellKey, ResponsibilityMatrix, unclearKey, UnclearList, type ReviewState } from './Responsibility.tsx';
 import { RfiList } from './Rfis.tsx';
 import { ScopeLetterView } from './ScopeLetter.tsx';
+import { SheetViewer, type SheetView } from './SheetViewer.tsx';
+import { fileOf, readDocuments, type InFile, type ReadResult } from './readDocs.ts';
+import { canonicalTag } from '../core/schedules.ts';
 
 type Tab = 'coordination' | 'responsibility' | 'scope' | 'rfis';
-type DatasetKey = 'bid' | 'addendum' | 'scale' | 'upload';
+type DatasetKey = 'bid' | 'pdf' | 'addendum' | 'scale' | 'upload';
 
 interface Loaded {
   key: DatasetKey;
@@ -29,6 +32,8 @@ interface Loaded {
   planted: { tag: string; code: FindingCode }[] | null;
   /** How long a full check of this set took, measured when it was loaded. */
   ms: number | null;
+  /** When read from PDFs: the documents, where each row came from, and what was found. */
+  read: ReadResult | null;
 }
 
 const PROJECT = 'Medical office building (synthetic sample)';
@@ -39,6 +44,12 @@ async function sample(path: string): Promise<string> {
   return res.text();
 }
 
+async function samplePdf(name: string): Promise<InFile> {
+  const res = await fetch(`${import.meta.env.BASE_URL}samples/${name}`);
+  if (!res.ok) throw new Error(`Couldn't load the sample file ${name}.`);
+  return { name, data: await res.arrayBuffer() };
+}
+
 async function sampleSet(dir: string): Promise<BidSet> {
   const [mech, panels, specs] = await Promise.all([sample(`${dir}mechanical-schedule.csv`), sample(`${dir}panel-schedules.csv`), sample(`${dir}specs.txt`)]);
   return { mechanical: parseCsv(mech), panels: parseCsv(panels), specs };
@@ -47,7 +58,7 @@ async function sampleSet(dir: string): Promise<BidSet> {
 async function loadDataset(key: Exclude<DatasetKey, 'upload'>): Promise<Loaded> {
   const bid = await sampleSet('');
   if (key === 'bid') {
-    return { key, label: 'Bid set: M-601 equipment schedule, E-601 to E-603 panel schedules, 7 spec sections (synthetic data)', project: PROJECT, set: bid, previous: null, planted: null, ms: null };
+    return { key, label: 'Bid set: M-601 equipment schedule, E-601 to E-603 panel schedules, 7 spec sections (synthetic data)', project: PROJECT, set: bid, previous: null, planted: null, ms: null, read: null };
   }
   if (key === 'addendum') {
     return {
@@ -58,6 +69,21 @@ async function loadDataset(key: Exclude<DatasetKey, 'upload'>): Promise<Loaded> 
       previous: { label: 'the bid set', set: bid },
       planted: null,
       ms: null,
+      read: null,
+    };
+  }
+  if (key === 'pdf') {
+    const [drawings, specs] = await Promise.all(['bid-set-drawings.pdf', 'bid-set-specs.pdf'].map(samplePdf));
+    const read = await readDocuments([drawings!], [specs!]);
+    return {
+      key,
+      label: `Bid set read straight from PDF: ${drawings!.name} (4 sheets) and ${specs!.name} (9 pages). No spreadsheets.`,
+      project: PROJECT,
+      set: read.set,
+      previous: null,
+      planted: null,
+      ms: read.ms,
+      read,
     };
   }
   const g = generateProject(7, 12, 4);
@@ -73,11 +99,8 @@ async function loadDataset(key: Exclude<DatasetKey, 'upload'>): Promise<Loaded> 
     previous: null,
     planted: g.truth,
     ms,
+    read: null,
   };
-}
-
-async function readRows(file: File): Promise<string[][]> {
-  return /\.xlsx$/i.test(file.name) ? readXlsxRows(await file.arrayBuffer()) : parseCsv(await file.text());
 }
 
 function message(e: unknown): string {
@@ -86,7 +109,8 @@ function message(e: unknown): string {
 }
 
 const DATASETS: { key: Exclude<DatasetKey, 'upload'>; label: string }[] = [
-  { key: 'bid', label: 'Bid set' },
+  { key: 'pdf', label: 'Bid set (PDF)' },
+  { key: 'bid', label: 'Bid set (spreadsheets)' },
   { key: 'addendum', label: 'Addendum 1' },
   { key: 'scale', label: 'At scale: 292 units' },
 ];
@@ -99,7 +123,9 @@ export function App() {
   const [selectedCell, setSelectedCell] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<ResponsibilityClaim[]>([]);
   const [reviews, setReviews] = useState<Record<string, ReviewState | undefined>>({});
-  const [files, setFiles] = useState<{ mech: File | null; panels: File | null; specs: File | null }>({ mech: null, panels: null, specs: null });
+  const [files, setFiles] = useState<{ drawings: File[]; specs: File[] }>({ drawings: [], specs: [] });
+  const [busy, setBusy] = useState<string | null>('Reading the drawings and specifications…');
+  const [sheetView, setSheetView] = useState<SheetView | null>(null);
   const [compareUpload, setCompareUpload] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [trade, setTrade] = useState<Trade>('26');
@@ -118,13 +144,20 @@ export function App() {
 
   const open = useCallback(
     (key: Exclude<DatasetKey, 'upload'>) => {
-      loadDataset(key).then(show, (e: unknown) => setError(message(e)));
+      setBusy(key === 'pdf' ? 'Reading the drawings and specifications…' : null);
+      loadDataset(key)
+        .then(show, (e: unknown) => setError(message(e)))
+        .finally(() => setBusy(null));
     },
     [show],
   );
 
   useEffect(() => {
-    loadDataset('bid').then(show, (e: unknown) => setError(message(e)));
+    // Open on the drawings themselves; if the PDF reader can't load (offline, blocked CDN), fall back to the same set as spreadsheets.
+    loadDataset('pdf')
+      .catch(() => loadDataset('bid'))
+      .then(show, (e: unknown) => setError(message(e)))
+      .finally(() => setBusy(null));
   }, [show]);
 
   const result = useMemo<{ analysis: Analysis } | { error: string } | null>(() => {
@@ -178,27 +211,41 @@ export function App() {
   }, [a]);
 
   async function runUploads() {
-    if (!files.mech || !files.panels) {
-      setError('Choose the mechanical equipment schedule and the panel schedules. The spec text is optional.');
+    if (files.drawings.length === 0) {
+      setError('Choose the drawings (PDF) or the equipment and panel schedules (CSV or Excel). Specifications are optional.');
       return;
     }
+    setBusy('Reading the documents…');
     try {
-      const [mechanical, panels, specs] = await Promise.all([readRows(files.mech), readRows(files.panels), files.specs ? files.specs.text() : Promise.resolve('')]);
+      const read = await readDocuments(await Promise.all(files.drawings.map(fileOf)), await Promise.all(files.specs.map(fileOf)));
+      const names = [...files.drawings, ...files.specs].map((f) => f.name);
       const next: Loaded = {
         key: 'upload',
-        label: `${files.mech.name}, ${files.panels.name}${files.specs ? `, ${files.specs.name}` : ' (no spec text)'}${compareUpload && loaded ? `, compared with ${loaded.project}` : ''}`,
-        project: files.mech.name.replace(/\.(csv|xlsx)$/i, ''),
-        set: { mechanical, panels, specs },
+        label: `${names.join(', ')}${files.specs.length ? '' : ' (no specifications)'}${compareUpload && loaded ? `, compared with ${loaded.project}` : ''}`,
+        project: files.drawings[0]!.name.replace(/\.(pdf|csv|xlsx)$/i, ''),
+        set: read.set,
         previous: compareUpload && loaded ? { label: loaded.project, set: loaded.set } : null,
         planted: null,
-        ms: null,
+        ms: read.ms,
+        read: read.pdfs.length ? read : null,
       };
       analyze(next.set); // surface format errors before replacing the current set
       show(next);
       setUploadOpen(false);
     } catch (e) {
       setError(message(e));
+    } finally {
+      setBusy(null);
     }
+  }
+
+  function showSheet(which: 'equipment' | 'circuit', focus: string[], label: string) {
+    if (!row || !loaded?.read) return;
+    const key = which === 'equipment' ? `eq:${canonicalTag(row.equipment!.tag)}` : `ckt:${row.circuit!.panel}:${row.circuit!.circuit}`;
+    const prov = loaded.read.provenance[key];
+    if (!prov) return;
+    const src = loaded.read.pdfs[prov.doc]!;
+    setSheetView({ doc: src.doc, docName: src.name, prov, focus, label });
   }
 
   async function ask(u: UnclearSentence) {
@@ -267,19 +314,14 @@ export function App() {
           }}
         >
           <label className="field">
-            <span>Mechanical equipment schedule (CSV or Excel)</span>
-            <input type="file" accept=".csv,.xlsx" onChange={(e) => setFiles((f) => ({ ...f, mech: e.target.files?.[0] ?? null }))} />
-            <span className="hint">Columns: Tag, Volts, Phase, MCA, MOCP. Optional: Description, Disconnect, Sheet, Remarks.</span>
+            <span>Drawings or schedules</span>
+            <input type="file" multiple accept=".pdf,.csv,.xlsx,application/pdf" onChange={(e) => setFiles((f) => ({ ...f, drawings: [...(e.target.files ?? [])] }))} />
+            <span className="hint">The mechanical and electrical drawing PDFs as exported from CAD, or the equipment and panel schedules as CSV or Excel. Several files are fine.</span>
           </label>
           <label className="field">
-            <span>Panel schedules (CSV or Excel)</span>
-            <input type="file" accept=".csv,.xlsx" onChange={(e) => setFiles((f) => ({ ...f, panels: e.target.files?.[0] ?? null }))} />
-            <span className="hint">One row per circuit: Panel, System, Circuit, Description, Breaker, Poles, Wire.</span>
-          </label>
-          <label className="field">
-            <span>Specification text (optional, .txt)</span>
-            <input type="file" accept=".txt,text/plain" onChange={(e) => setFiles((f) => ({ ...f, specs: e.target.files?.[0] ?? null }))} />
-            <span className="hint">Sections 23, 26 and 28 copied from the spec book. Mark pages with “--- page 211 ---”.</span>
+            <span>Specifications (optional)</span>
+            <input type="file" multiple accept=".pdf,.txt,application/pdf,text/plain" onChange={(e) => setFiles((f) => ({ ...f, specs: [...(e.target.files ?? [])] }))} />
+            <span className="hint">Divisions 23, 26 and 28 of the spec book, as PDF or text.</span>
           </label>
           {loaded && (
             <label className="check">
@@ -288,8 +330,8 @@ export function App() {
             </label>
           )}
           <p className="hint">Files are read in your browser and are not uploaded anywhere.</p>
-          <button type="submit" className="btn btn-primary">
-            Run the check
+          <button type="submit" className="btn btn-primary" disabled={busy !== null}>
+            {busy ?? 'Run the check'}
           </button>
         </form>
       )}
@@ -308,6 +350,12 @@ export function App() {
       </div>
 
       {loaded && <p className="dataset">{loaded.label}</p>}
+      {busy && (
+        <p className="banner banner-info" role="status">
+          {busy}
+        </p>
+      )}
+      {loaded?.read && <ReadSummary read={loaded.read} />}
       {error && (
         <p className="banner banner-error" role="alert">
           {error}
@@ -318,7 +366,7 @@ export function App() {
           {result.error}
         </p>
       )}
-      {!loaded && !error && <p className="muted">Loading the sample bid set…</p>}
+      
 
       {accuracy && loaded?.ms != null && (
         <p className="banner banner-info">
@@ -377,7 +425,18 @@ export function App() {
             <div className="workspace" role="tabpanel" id="view-coordination" aria-labelledby="tab-coordination">
               <CoordinationTable rows={rows} selected={tag} onSelect={setSelectedTag} />
               <aside className="detail-panel" aria-label="Evidence">
-                {row ? <RowDetail row={row} /> : <p className="muted">Select a row to see both documents.</p>}
+                {row ? (
+                  <RowDetail
+                    row={row}
+                    onShowSheet={loaded?.read ? showSheet : undefined}
+                    onSheet={{
+                      equipment: !!(row.equipment && loaded?.read?.provenance[`eq:${canonicalTag(row.equipment.tag)}`]),
+                      circuit: !!(row.circuit && loaded?.read?.provenance[`ckt:${row.circuit.panel}:${row.circuit.circuit}`]),
+                    }}
+                  />
+                ) : (
+                  <p className="muted">Select a row to see both documents.</p>
+                )}
               </aside>
             </div>
           )}
@@ -413,6 +472,7 @@ export function App() {
       )}
 
       {reportOpen && a && loaded && <Report a={a} project={loaded.project} diff={diff} onClose={() => setReportOpen(false)} />}
+      {sheetView && <SheetViewer view={sheetView} onClose={() => setSheetView(null)} />}
 
       <footer className="footer">
         <p>
@@ -421,5 +481,31 @@ export function App() {
         </p>
       </footer>
     </div>
+  );
+}
+
+/** What was read from the PDFs: every schedule found, on which sheet, and how many rows. */
+function ReadSummary({ read }: { read: ReadResult }) {
+  const units = read.tables.filter((t) => t.kind === 'equipment').reduce((n, t) => n + t.rows, 0);
+  const circuits = read.tables.filter((t) => t.kind === 'panel').reduce((n, t) => n + t.rows, 0);
+  return (
+    <details className="panel read-summary">
+      <summary>
+        <strong>Read from the drawings:</strong> {read.tables.length} schedules, {units} equipment rows and {circuits} circuits, in {Math.max(1, Math.round(read.ms))} ms. Every
+        value links back to the sheet it came from.
+      </summary>
+      <ul>
+        {read.tables.map((t, i) => (
+          <li key={i}>
+            <span className="mono">{t.sheet}</span> {t.title}: {t.rows} {t.kind === 'equipment' ? 'units' : 'circuits'} <span className="muted">({t.docName}, page {t.page})</span>
+          </li>
+        ))}
+      </ul>
+      {read.notes.map((n) => (
+        <p key={n} className="hint">
+          {n}
+        </p>
+      ))}
+    </details>
   );
 }

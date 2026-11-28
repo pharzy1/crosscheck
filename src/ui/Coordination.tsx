@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CoordinationRow, Finding, Severity } from '../core/types.ts';
+import type { CoordinationRow, Finding, FindingCode, Severity } from '../core/types.ts';
 import { SourceCard } from './Evidence.tsx';
 
 const SEVERITY_LABEL: Record<Severity, string> = { 'must-fix': 'Must fix', check: 'Check', info: 'Note' };
@@ -79,8 +79,26 @@ export function CoordinationTable({
   );
 }
 
-export function RowDetail({ row }: { row: CoordinationRow }) {
+/** Which values each kind of finding rests on, as named on the extracted schedule rows. */
+const FOCUS: Record<FindingCode, { equipment: string[]; circuit: string[] }> = {
+  unfed_equipment: { equipment: ['Tag'], circuit: [] },
+  orphan_circuit: { equipment: [], circuit: ['Description'] },
+  tag_variant: { equipment: ['Tag'], circuit: ['Description'] },
+  voltage_mismatch: { equipment: ['Volts'], circuit: ['Poles'] },
+  phase_mismatch: { equipment: ['Volts'], circuit: ['Poles'] },
+  breaker_exceeds_mocp: { equipment: ['MOCP'], circuit: ['Breaker'] },
+  breaker_below_mca: { equipment: ['MCA'], circuit: ['Breaker'] },
+  conductor_undersized: { equipment: ['MCA'], circuit: ['Wire'] },
+  conductor_unknown: { equipment: [], circuit: ['Wire'] },
+  shared_breaker_exceeds_mocp: { equipment: ['MOCP'], circuit: ['Breaker', 'Description'] },
+  possible_match: { equipment: ['Tag'], circuit: ['Description'] },
+};
+
+export type ShowSheet = (which: 'equipment' | 'circuit', focus: string[], label: string) => void;
+
+export function RowDetail({ row, onShowSheet, onSheet }: { row: CoordinationRow; onShowSheet?: ShowSheet; onSheet?: { equipment: boolean; circuit: boolean } }) {
   const codes = row.findings.map((f) => f.code);
+  const focus = (which: 'equipment' | 'circuit') => [...new Set(codes.flatMap((c) => FOCUS[c][which]))];
   return (
     <div className="detail">
       <p className="eyebrow">Selected</p>
@@ -102,12 +120,22 @@ export function RowDetail({ row }: { row: CoordinationRow }) {
       )}
       <div className="sources">
         {row.equipment ? (
-          <SourceCard label="Mechanical" source={row.equipment.source} codes={codes} />
+          <SourceCard
+            label="Mechanical"
+            source={row.equipment.source}
+            codes={codes}
+            onShow={onShowSheet && onSheet?.equipment ? () => onShowSheet('equipment', focus('equipment'), `${row.tag} on the equipment schedule`) : undefined}
+          />
         ) : (
           <p className="source source-missing">Not on the mechanical schedule.</p>
         )}
         {row.circuit ? (
-          <SourceCard label="Electrical" source={row.circuit.source} codes={codes} />
+          <SourceCard
+            label="Electrical"
+            source={row.circuit.source}
+            codes={codes}
+            onShow={onShowSheet && onSheet?.circuit ? () => onShowSheet('circuit', focus('circuit'), `Panel ${row.circuit!.panel} circuit ${row.circuit!.circuit}`) : undefined}
+          />
         ) : (
           <p className="source source-missing">No panel schedule has a circuit for {row.tag}.</p>
         )}

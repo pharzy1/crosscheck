@@ -55,6 +55,31 @@ function asDivision(d: string): Division {
   return (['22', '23', '26', '27', '28'] as readonly string[]).includes(d) ? (d as Division) : 'others';
 }
 
+/**
+ * Text copied or extracted from a PDF breaks paragraphs at the line width.
+ * Rejoin a line onto the one before unless it starts something new: a page
+ * marker, a SECTION or PART heading, an article ("1.3 COORDINATION") or a
+ * paragraph ("A.", "2.").
+ */
+function unwrap(text: string): string[] {
+  const out: string[] = [];
+  const starts = /^(-{2,}\s*page\b|SECTION\s+\d|PART\s+\d|\d+\.\d+\s+[A-Z]|([A-Z]|\d{1,2})\.\s)/i;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      out.push('');
+      continue;
+    }
+    const prev = out.at(-1);
+    if (prev && !starts.test(line) && !/^-{2,}\s*page\b/i.test(prev) && !/^(SECTION|PART)\s/i.test(prev) && !/^\d+\.\d+\s+[A-Z\s/&,-]+$/.test(prev)) {
+      out[out.length - 1] = `${prev} ${line}`;
+    } else {
+      out.push(line);
+    }
+  }
+  return out.map((l) => l.trim());
+}
+
 /** Split spec text into sentences tagged with section, page and paragraph. Pages are marked "--- page 412 ---". */
 export function readSpecs(text: string): SpecSentence[] {
   const out: SpecSentence[] = [];
@@ -62,8 +87,7 @@ export function readSpecs(text: string): SpecSentence[] {
   let section = '';
   let title = '';
   let article = '';
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
+  for (const line of unwrap(text)) {
     if (!line) continue;
     const pageMark = /^-{2,}\s*page\s+(\S+)\s*-{2,}$/i.exec(line);
     if (pageMark) {

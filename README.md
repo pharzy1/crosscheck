@@ -9,6 +9,8 @@ Mechanical–electrical coordination for construction bid sets. Crosscheck reads
 
 Every finding shows both documents side by side with the fields it rests on marked, and every problem becomes a pre-bid RFI that cites its sources.
 
+**It reads the drawings themselves.** Drop in the mechanical and electrical drawing PDFs and the spec book: Crosscheck finds the equipment and panel schedules on the sheets, rebuilds each table from where its text sits, and keeps every value tied to its sheet and position. **View on the drawing** opens the sheet with the row outlined and the values the finding rests on marked in red, so the PDF stays the check.
+
 Then it does the work a subcontractor does next:
 
 - **Scope letter.** Pick your trade (Division 26, 23 or 28) and get a draft of the inclusions, exclusions and clarifications for your bid. Each line cites the section and paragraph and points at its RFI. For every gap or overlap you choose whether your price carries it; disagreements default to *include*, because if both trades exclude an overlap it becomes a gap.
@@ -32,6 +34,20 @@ RFIs drafted          11
 ```
 
 The disconnect switch gap alone affects 12 scheduled units.
+
+### From PDF
+
+The **Bid set (PDF)** view reads the same project from `public/samples/bid-set-drawings.pdf` (4 sheets) and `bid-set-specs.pdf` (9 pages), with no spreadsheets, and gets the same answers: 8/8 findings, 14/14 responsibility cells, the unclear sentence, 11 RFIs.
+
+The reader handles what real CAD exports look like, tested on a public 39-sheet HVAC retrofit bid set (read in about 0.4 s in the browser):
+
+- equipment schedules whose headers sit in tall cells above and below the header line, and several schedules side by side on one sheet
+- two-sided panelboard schedules (odd circuits left, even right) and switchboard schedules with frame and trip columns
+- condensing units with MCA/MOCP per chassis, fed as CU-A1, CU-A2 on the switchboard
+- several fan coils on one breaker ("FC-D-6, FC-D-7, FC-D-8, FC-E-3")
+- sheets stored rotated, text stored one character at a time, title-block lettering on the same line as a header
+
+Scanned drawings have no text layer; Crosscheck says so instead of guessing.
 
 ### At scale
 
@@ -67,9 +83,8 @@ For unclear spec sentences, **Ask Reviewer** sends that one sentence to Claude, 
 
 **Check your own documents** takes:
 
-- Mechanical equipment schedule, CSV or Excel: Tag, Volts, Phase, MCA, MOCP (plus optional Description, Disconnect, Sheet, Remarks). Title rows above the header are fine.
-- Panel schedules, CSV or Excel: one row per circuit with Panel, System, Circuit, Description, Breaker, Poles, Wire.
-- Spec text (optional): sections copied from the spec book, pages marked `--- page 211 ---`.
+- Drawings as PDF (exported from CAD), or the schedules as CSV or Excel. Equipment schedules need Tag, Volts, Phase, MCA and MOCP; panel schedules need a row per circuit. Title rows above the header are fine.
+- Specifications (optional), as PDF or text: Divisions 23, 26 and 28.
 
 Tick **This is an addendum** to compare the upload with what's loaded. Files are read in the browser.
 
