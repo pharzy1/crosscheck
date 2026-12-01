@@ -122,6 +122,28 @@ export interface ClaimLocation {
   implied: string | null;
   /** Which of the loaded PDFs the sheet is in (set by the app when several are loaded). */
   doc?: number;
+  /** Set when the claim comes from a clause covering a whole class of items ("ALL MOTORS AND CONTROLS"), not from a note naming this item. */
+  general?: boolean;
+  /** Set for items the sheet calls factory-provided ("PROVIDE FACTORY MOTOR STARTERS"): internal to the unit, so never a scope gap. */
+  factory?: boolean;
+}
+
+/** A quoted phrase together with the sheet it is on. */
+export interface SheetText extends Omit<SheetQuote, 'label'> {
+  sheet: string;
+  /** What the quote is, e.g. "M0.00 note 34". */
+  where: string;
+  doc?: number;
+}
+
+/** A question the notes raise that isn't a cell of the grid: a responsibility no sheet assigns, or something to confirm. */
+export interface NoteQuestion {
+  key: string;
+  kind: 'confirm' | 'not_assigned';
+  severity: 'check' | 'info';
+  subject: string;
+  detail: string;
+  quotes: SheetText[];
 }
 
 /** A trade named in the notes ("FIRE ALARM CONTRACTOR") that no note assigns any work to. */
@@ -132,9 +154,11 @@ export interface UndefinedParty {
   sentence: string;
   /** Interface items mentioned in the same note, if any. */
   items: string[];
+  /** Other places the set shows this trade's work, e.g. a fire alarm legend entry for the item. */
+  support?: SheetText[];
 }
 
-export type ResponsibilityStatus = 'consistent' | 'single-source' | 'gap' | 'overlap' | 'conflict';
+export type ResponsibilityStatus = 'consistent' | 'single-source' | 'gap' | 'overlap' | 'ambiguous' | 'conflict';
 
 export interface ResponsibilityCell {
   item: string;
@@ -143,6 +167,9 @@ export interface ResponsibilityCell {
   claims: ResponsibilityClaim[];
   /** Plain explanation of what the claims add up to. */
   summary: string;
+  /** 'info' when the item may not apply to this project (see `why`); such cells are not drafted as RFIs. */
+  severity?: 'check' | 'info';
+  why?: string;
 }
 
 /** A spec sentence that names a responsibility item but couldn't be read with confidence. */

@@ -1,9 +1,9 @@
 import type { BidSet } from '../core/analyze.ts';
 import { InputFormatError, parseCsv } from '../core/csv.ts';
-import { readDrawingNotes } from '../core/drawingNotes.ts';
-import type { ResponsibilityClaim, UndefinedParty } from '../core/types.ts';
+import { findSheetText, readDrawingNotes } from '../core/drawingNotes.ts';
+import type { NoteQuestion, ResponsibilityClaim, SheetText, UndefinedParty } from '../core/types.ts';
 import { pagePrompt, pageWordList, schedulePages, verifyReading, type PageReading, type Rejected } from '../core/aiTables.ts';
-import { extractSchedules, MECH_HEADER, PANEL_HEADER, specTextFrom, type FoundTable, type Provenance, type Word } from '../core/pdfTables.ts';
+import { CONN_HEADER, extractAirflow, extractConnections, extractSchedules, MECH_HEADER, PANEL_HEADER, specTextFrom, type Airflow, type FoundTable, type Provenance, type Word } from '../core/pdfTables.ts';
 import { parseMechanicalSchedule, parsePanelSchedules } from '../core/schedules.ts';
 import { readXlsxRows } from '../core/xlsx.ts';
 import { openPdf, pdfWords, type PdfDoc } from './pdf.ts';
@@ -81,6 +81,12 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
   const ai: ReadResult['ai'] = { pages: [], rejected: [], off: null };
   const noteClaims: ResponsibilityClaim[] = [];
   const undefinedParties: UndefinedParty[] = [];
+  const noteQuestions: NoteQuestion[] = [];
+  let provideDefinition: SheetText | null = null;
+  const airflow: Airflow[] = [];
+  const connections: string[][] = [];
+  const connectionNotes: { disconnects: SheetText[]; conductors: SheetText[] } = { disconnects: [], conductors: [] };
+  const atDoc = (t: SheetText, doc: number): SheetText => ({ ...t, doc });
 
   for (const f of drawings) {
     if (isPdf(f)) {
@@ -91,7 +97,20 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
       // Responsibility language on the sheets themselves: general notes, sheet specifications, schedule remarks.
       const onSheets = readDrawingNotes(words, doc.numPages);
       noteClaims.push(...onSheets.claims.map((c) => ({ ...c, at: c.at ? { ...c.at, doc: index } : undefined })));
-      undefinedParties.push(...onSheets.undefinedParties);
+      undefinedParties.push(...onSheets.undefinedParties.map((u) => ({ ...u, support: u.support?.map((x) => atDoc(x, index)) })));
+      noteQuestions.push(...onSheets.questions.map((q) => ({ ...q, quotes: q.quotes.map((x) => atDoc(x, index)) })));
+      provideDefinition ??= onSheets.provide ? atDoc(onSheets.provide, index) : null;
+      airflow.push(...extractAirflow(words, doc.numPages));
+      // The electrical connection schedule, and its own notes on disconnects and conductor sizing.
+      const conn = extractConnections(words, doc.numPages);
+      connections.push(...conn.rows.slice(1));
+      for (const [k, p] of Object.entries(conn.provenance)) provenance[k] = { ...p, doc: index };
+      const connPages = conn.tables.map((t) => t.page);
+      if (connPages.length) {
+        connectionNotes.disconnects.push(...findSheetText(words, connPages, /\d\)\s*DISCONNECTS\s+ARE\s+SHOWN\s+AS\s+FRAME\s+RATING\s*\/\s*FUSE\s+SIZE\./).map((x) => atDoc(x, index)));
+        connectionNotes.conductors.push(...findSheetText(words, connPages, /[A-Z]\.\s*CONDUCTOR\s+SIZES\s+BASED\s+ON[^]*$/).map((x) => atDoc(x, index)));
+      }
+      tables.push(...conn.tables.map((t) => ({ ...t, kind: 'connection' as const, docName: f.name })));
       mechanical.push(...x.mechanical.slice(1));
       panels.push(...x.panels.slice(1));
       for (const [k, p] of Object.entries(x.provenance)) provenance[k] = { ...p, doc: index };
@@ -143,7 +162,18 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
   if (mechanical.length === 0) throw new InputFormatError((ai.off && ai.pages.length === 0 ? `${ai.off} ` : '') + (notes[0] ?? 'No mechanical equipment schedule found. Add the mechanical drawings or an equipment schedule file.'));
   if (panels.length === 0) throw new InputFormatError((ai.off && ai.pages.length === 0 ? `${ai.off} ` : '') + (notes[0] ?? 'No panel schedules found. Add the electrical drawings or a panel schedule file.'));
   return {
-    set: { mechanical: [MECH_HEADER, ...mechanical], panels: [PANEL_HEADER, ...panels], specs: specText, noteClaims, undefinedParties },
+    set: {
+      mechanical: [MECH_HEADER, ...mechanical],
+      panels: [PANEL_HEADER, ...panels],
+      specs: specText,
+      noteClaims,
+      undefinedParties,
+      noteQuestions,
+      provideDefinition,
+      airflow,
+      ...(connections.length ? { connections: [CONN_HEADER, ...connections], connectionNotes } : {}),
+      provenance,
+    },
     pdfs,
     provenance,
     tables,

@@ -3,11 +3,12 @@ import { analyze, type Analysis, type BidSet } from '../core/analyze.ts';
 import { InputFormatError } from '../core/csv.ts';
 import { diffAnalyses } from '../core/diff.ts';
 import { scopeLetter, type Carry, type Trade } from '../core/scope.ts';
-import type { ResponsibilityClaim, UndefinedParty, UnclearSentence } from '../core/types.ts';
+import type { ResponsibilityClaim, SheetText, UndefinedParty, UnclearSentence } from '../core/types.ts';
 import { XlsxError } from '../core/xlsx.ts';
 import { buildRequest, type Reading } from '../llm/request.ts';
 import { Changes } from './Changes.tsx';
 import { CoordinationTable, RowDetail } from './Coordination.tsx';
+import { CrossChecks, NoteQuestions } from './Quoted.tsx';
 import { Report } from './Report.tsx';
 import { CellDetail, cellKey, ResponsibilityMatrix, UndefinedParties, unclearKey, UnclearList, type ReviewState } from './Responsibility.tsx';
 import { RfiList } from './Rfis.tsx';
@@ -16,7 +17,7 @@ import { SheetViewer, type SheetView } from './SheetViewer.tsx';
 import { fileOf, readDocuments, type InFile, type ReadResult } from './readDocs.ts';
 import { canonicalTag } from '../core/schedules.ts';
 
-type Tab = 'coordination' | 'responsibility' | 'scope' | 'rfis';
+type Tab = 'coordination' | 'cross' | 'responsibility' | 'scope' | 'rfis';
 type DatasetKey = 'yavapai' | 'upload';
 
 interface Loaded {
@@ -137,7 +138,7 @@ export function App() {
   const rows = a?.coordination.rows ?? [];
   const tag = selectedTag ?? a?.coordination.findings[0]?.tag ?? rows[0]?.tag ?? null;
   const row = rows.find((r) => r.tag === tag) ?? null;
-  const disputed = a?.cells.filter((c) => c.status === 'gap' || c.status === 'overlap' || c.status === 'conflict') ?? [];
+  const disputed = a?.cells.filter((c) => (c.status === 'gap' || c.status === 'overlap' || c.status === 'ambiguous' || c.status === 'conflict') && c.severity !== 'info') ?? [];
   const cellId = selectedCell ?? (disputed[0] ? cellKey(disputed[0]) : a?.cells[0] ? cellKey(a.cells[0]) : null);
   const cell = a?.cells.find((c) => cellKey(c) === cellId) ?? null;
 
@@ -150,7 +151,7 @@ export function App() {
       mustFix: f.filter((x) => x.severity === 'must-fix').length,
       check: f.filter((x) => x.severity === 'check').length,
       gaps: new Set(a.cells.filter((c) => c.status === 'gap').map((c) => c.item)).size,
-      overlaps: new Set(a.cells.filter((c) => c.status === 'overlap' || c.status === 'conflict').map((c) => c.item)).size,
+      overlaps: new Set(a.cells.filter((c) => (c.status === 'overlap' || c.status === 'ambiguous' || c.status === 'conflict') && c.severity !== 'info').map((c) => c.item)).size,
       rfis: a.rfis.length,
     };
   }, [a]);
@@ -212,6 +213,13 @@ export function App() {
     });
   }
 
+  /** Open the sheet a quoted phrase or schedule value is on, with it outlined. */
+  function showBox(t: { sheet: string; box: SheetText['box']; doc?: number }, label: string, field = 'Quote') {
+    const src = loaded?.read?.pdfs[t.doc ?? 0];
+    if (!src) return;
+    setSheetView({ doc: src.doc, docName: src.name, prov: { sheet: t.sheet, page: t.box.page, row: t.box, fields: { [field]: t.box } }, focus: [field], label });
+  }
+
   function showParty(u: UndefinedParty) {
     const src = loaded?.read?.pdfs[0];
     if (!src) return;
@@ -249,7 +257,8 @@ export function App() {
   const tabs: [Tab, string][] = a
     ? [
         ['coordination', `Schedules (${a.coordination.findings.length})`],
-        ['responsibility', `Responsibility (${disputed.length + a.unclear.length + a.undefinedParties.length})`],
+        ...(a.cross.length ? [['cross', `Three schedules (${a.cross.filter((f) => f.severity !== 'info').length})`] as [Tab, string]] : []),
+        ['responsibility', `Responsibility (${disputed.length + a.unclear.length + a.undefinedParties.length + a.questions.length})`],
         ['scope', 'Scope letter'],
         ['rfis', `RFIs (${a.rfis.length})`],
       ]
@@ -449,7 +458,8 @@ export function App() {
                   </aside>
                 </div>
               )}
-              <UndefinedParties parties={a.undefinedParties} onShow={loaded?.read ? showParty : undefined} />
+              <UndefinedParties parties={a.undefinedParties} onShow={loaded?.read ? showParty : undefined} onShowSupport={loaded?.read ? showBox : undefined} />
+              <NoteQuestions questions={a.questions} onShow={loaded?.read ? showBox : undefined} />
               <UnclearList unclear={a.unclear} reviews={reviews} onAsk={ask} onAccept={accept} onDismiss={dismiss} />
             </div>
           )}
@@ -457,6 +467,12 @@ export function App() {
           {tab === 'scope' && letter && (
             <div role="tabpanel" id="view-scope" aria-labelledby="tab-scope">
               <ScopeLetterView letter={letter} project={loaded!.project} onTrade={setTrade} onChoice={(k, v) => setChoices((c) => ({ ...c, [k]: v }))} />
+            </div>
+          )}
+
+          {tab === 'cross' && (
+            <div role="tabpanel" id="view-cross" aria-labelledby="tab-cross">
+              <CrossChecks findings={a.cross} onShow={loaded?.read ? showBox : undefined} />
             </div>
           )}
 
@@ -495,7 +511,7 @@ function ReadSummary({ read }: { read: ReadResult }) {
       <ul>
         {read.tables.map((t, i) => (
           <li key={i}>
-            <span className="mono">{t.sheet}</span> {t.title}: {t.rows} {t.kind === 'equipment' ? 'units' : 'circuits'} <span className="muted">({t.docName}, page {t.page})</span>
+            <span className="mono">{t.sheet}</span> {t.title}: {t.rows} {t.kind === 'panel' ? 'circuits' : 'units'} <span className="muted">({t.docName}, page {t.page})</span>
           </li>
         ))}
       </ul>

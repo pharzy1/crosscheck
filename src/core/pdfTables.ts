@@ -36,7 +36,7 @@ export interface Provenance {
 }
 
 export interface FoundTable {
-  kind: 'equipment' | 'panel';
+  kind: 'equipment' | 'panel' | 'connection';
   title: string;
   sheet: string;
   page: number;
@@ -600,4 +600,122 @@ export function specTextFrom(words: Word[], pageCount = lastPage(words)): string
     }
   }
   return out.join('\n');
+}
+
+/**
+ * Electrical equipment connection schedules ("MECHANICAL EQUIPMENT CONNECTION
+ * SCHEDULE"): the electrical engineer's own copy of each unit's load, MCA,
+ * MOCP, voltage, wire size, disconnect and circuit. Read with the same
+ * header-and-columns geometry as the other schedules. Values are kept exactly
+ * as printed, so they can be compared with a hand transcription.
+ */
+export const CONN_HEADER = ['Tag', 'Description', 'Location', 'VA', 'HP', 'kW', 'kVA', 'MCA', 'MOCP', 'Voltage', 'Phases', 'Conduit', 'Wire', 'Disc/Fuse/Poles', 'Circuit', 'Notes', 'Sheet'];
+const CONN_KEYS: [string, RegExp][] = [
+  ['tag', /^NO\.?$/i],
+  ['description', /^DESCRIPTION$/i],
+  ['area', /^LOCATION$/i],
+  ['va', /^VA$/i],
+  ['hp', /^HP$/i],
+  ['kw', /^KW$/i],
+  ['kva', /^KVA$/i],
+  ['mca', /^MCA$/i],
+  ['mocp', /^MOCP$/i],
+  ['volts', /^VOLTAGE$/i],
+  ['phase', /^PHASES?$/i],
+  ['conduit', /^CONDUIT$/i],
+  ['wire', /^WIRE$/i],
+  ['disconnect', /^DISC\/FUSE\/POLES$/i],
+  ['circuit', /^CIRCUIT$/i],
+  ['notes', /^NOTES$/i],
+];
+const CONN_ORDER = ['tag', 'description', 'area', 'va', 'hp', 'kw', 'kva', 'mca', 'mocp', 'volts', 'phase', 'conduit', 'wire', 'disconnect', 'circuit', 'notes'];
+const CONN_FIELD: Record<string, string> = { tag: 'Tag', mca: 'MCA', mocp: 'MOCP', volts: 'Voltage', phase: 'Phases', wire: 'Wire', disconnect: 'Disc/Fuse/Poles', circuit: 'Circuit' };
+
+export interface ConnectionReading {
+  rows: string[][];
+  /** Keyed "conn:TAG". */
+  provenance: Record<string, Provenance>;
+  tables: { title: string; sheet: string; page: number; rows: number }[];
+}
+
+export function extractConnections(words: Word[], pageCount = lastPage(words)): ConnectionReading {
+  const rows: string[][] = [CONN_HEADER];
+  const provenance: Record<string, Provenance> = {};
+  const tables: ConnectionReading['tables'] = [];
+  for (let page = 1; page <= pageCount; page++) {
+    const pageWords = words.filter((w) => w.page === page);
+    if (pageWords.length < 5) continue;
+    const pageLines = toLines(pageWords);
+    const lh = lineHeight(pageLines);
+    const sheet = sheetOf(pageWords) || `p. ${page}`;
+    for (const hd of findHeaders(pageLines, CONN_KEYS, 'tag', [['mca', 'mocp', 'volts', 'wire', 'circuit']], lh)) {
+      const title = nearestAbove(pageLines, hd, (t) => /CONNECTION\s+SCHEDULE/i.test(t), lh * 30);
+      if (!title) continue;
+      // Only the named columns; text beyond the last one belongs to whatever sits beside the schedule.
+      const named = hd.columns.filter((c) => !c.key.startsWith('_') && c.center <= hd.columns.find((x) => x.key === 'notes')!.center + 1);
+      const columns = named.map((c, i) => ({
+        ...c,
+        lo: i ? (named[i - 1]!.center + c.center) / 2 : c.lo,
+        hi: named[i + 1] ? (c.center + named[i + 1]!.center) / 2 : c.center + lh * 4,
+      }));
+      const body = rowsUnder({ ...hd, columns }, pageLines, (w) => /^[A-Z]{1,5}-[A-Z0-9]{1,3}(?:-[A-Z0-9]{1,3})?$/.test(w.text), lh, Infinity);
+      if (body.length === 0) continue;
+      const fitted = fitToRows(columns, body.map((r) => r.filter((w) => cx(w) < columns.at(-1)!.hi)));
+      let count = 0;
+      for (const row of body) {
+        const get = (k: string) => valueWords(row, fitted.find((c) => c.key === k));
+        const text = (k: string) => get(k).map((w) => w.text).join(' ');
+        const tag = text('tag');
+        const k = `conn:${canonicalTag(tag)}`;
+        if (!tag || provenance[k]) continue;
+        rows.push([...CONN_ORDER.map(text), sheet]);
+        const fields: Record<string, Box> = {};
+        for (const [key, name] of Object.entries(CONN_FIELD)) if (get(key).length) fields[name] = union(get(key));
+        provenance[k] = { sheet, page, row: union(row.filter((w) => cx(w) < fitted.at(-1)!.hi)), fields };
+        count++;
+      }
+      if (count) tables.push({ title: titleCaseWords(title.map((w) => w.text).join(' ').replace(/(SCHEDULE)\b.*$/i, '$1')), sheet, page, rows: count });
+    }
+  }
+  return { rows, provenance, tables };
+}
+
+/** A unit's scheduled supply airflow, with the box of the value and of its column header. */
+export interface Airflow {
+  tag: string;
+  cfm: number;
+  sheet: string;
+  value: Box;
+  header: { text: string; box: Box };
+}
+
+/**
+ * Supply airflow from equipment schedules: a "(CFM)" column whose stacked
+ * header includes "SUPPLY". Values only come from schedules; nothing is inferred.
+ */
+export function extractAirflow(words: Word[], pageCount = lastPage(words)): Airflow[] {
+  const out: Airflow[] = [];
+  for (let page = 1; page <= pageCount; page++) {
+    const pageWords = words.filter((w) => w.page === page);
+    if (pageWords.length < 5) continue;
+    const pageLines = toLines(pageWords);
+    const lh = lineHeight(pageLines);
+    const sheet = sheetOf(pageWords) || `p. ${page}`;
+    for (const hd of findHeaders(pageLines, EQUIP_KEYS, 'tag', [['mca', 'mocp']], lh)) {
+      for (const cfm of hd.line.words.filter((w) => /^\(CFM\)$/i.test(w.text) && w.x0 >= hd.x0 && w.x1 <= hd.x1)) {
+        const stack = pageLines
+          .filter((l) => l.bottom <= cfm.top + 0.5 && l.top >= cfm.top - lh * 3.5)
+          .flatMap((l) => l.words.filter((w) => w.x1 > cfm.x0 - lh && w.x0 < cfm.x1 + lh));
+        const header = [...stack, cfm];
+        if (!stack.some((w) => /^SUPPLY$/i.test(w.text))) continue;
+        const headerQuote = { text: header.map((w) => w.text).join(' '), box: union(header) };
+        for (const row of rowsUnder(hd, pageLines, (w) => tagFromDescription(w.text) !== null || /^[A-Z]{1,5}-[A-Z0-9]{1,3}$/.test(w.text), lh, Infinity)) {
+          const v = row.filter((w) => /^\d[\d,]*$/.test(w.text) && Math.abs(cx(w) - cx(cfm)) < lh * 1.5).sort((a, b) => Math.abs(cx(a) - cx(cfm)) - Math.abs(cx(b) - cx(cfm)))[0];
+          if (!v) continue;
+          out.push({ tag: row[0]!.text.replace(/,$/, ''), cfm: Number(v.text.replace(/,/g, '')), sheet, value: union([v]), header: headerQuote });
+        }
+      }
+    }
+  }
+  return out;
 }

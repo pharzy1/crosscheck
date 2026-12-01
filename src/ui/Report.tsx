@@ -17,7 +17,7 @@ export function Report({ a, project, diff, onClose }: { a: Analysis; project: st
   const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const f = a.coordination.findings.filter((x) => x.severity !== 'info');
   const disputes = new Map<string, typeof a.cells>();
-  for (const c of a.cells.filter((x) => x.status === 'gap' || x.status === 'overlap' || x.status === 'conflict')) {
+  for (const c of a.cells.filter((x) => (x.status === 'gap' || x.status === 'overlap' || x.status === 'ambiguous' || x.status === 'conflict') && x.severity !== 'info')) {
     const k = `${c.item}\u0000${c.status}`;
     disputes.set(k, [...(disputes.get(k) ?? []), c]);
   }

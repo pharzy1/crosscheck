@@ -3,6 +3,7 @@ import { NOTE_ITEMS } from '../core/drawingNotes.ts';
 import type { Division, Equipment, ResponsibilityCell, ResponsibilityClaim, ResponsibilityStatus, Role, UnclearSentence, UndefinedParty } from '../core/types.ts';
 import type { Reading } from '../llm/request.ts';
 import { Quote } from './Evidence.tsx';
+import { SheetQuoteCard, type ShowBox } from './Quoted.tsx';
 
 const ROLES: Role[] = ['furnish', 'install', 'wire'];
 const ROLE_LABEL: Record<Role, string> = { furnish: 'Furnish', install: 'Install', wire: 'Wire' };
@@ -12,6 +13,7 @@ export const STATUS_LABEL: Record<ResponsibilityStatus, string> = {
   'single-source': 'One source',
   gap: 'Gap',
   overlap: 'Overlap',
+  ambiguous: 'Ambiguous',
   conflict: 'Conflict',
 };
 
@@ -78,16 +80,21 @@ export function ResponsibilityMatrix({
                       );
                     }
                     const parties = [...new Set(c.claims.map(partyName))];
+                    const how = c.claims.length && c.claims.every((x) => x.at?.general) ? 'assigned by general clause' : c.claims.length && c.claims.every((x) => x.at?.factory) ? 'factory item' : null;
                     return (
                       <td key={role}>
                         <button
                           type="button"
-                          className={`resp-cell resp-${c.status}${selected === cellKey(c) ? ' is-selected' : ''}`}
+                          className={`resp-cell resp-${c.status}${c.severity === 'info' ? ' resp-info' : ''}${selected === cellKey(c) ? ' is-selected' : ''}`}
                           aria-pressed={selected === cellKey(c)}
                           onClick={() => onSelect(cellKey(c))}
                         >
-                          <span className="resp-status">{STATUS_LABEL[c.status]}</span>
+                          <span className="resp-status">
+                            {STATUS_LABEL[c.status]}
+                            {c.severity === 'info' && ' · note'}
+                          </span>
                           <span className="resp-party">{parties.length ? parties.join(' vs ') : 'No trade named'}</span>
+                          {how && <span className="resp-how">{how}</span>}
                         </button>
                       </td>
                     );
@@ -113,7 +120,8 @@ export function CellDetail({ cell, equipment, onShowClaim }: { cell: Responsibil
         <span className={`badge badge-resp-${cell.status}`}>{STATUS_LABEL[cell.status]}</span>
       </h3>
       <p>{cell.summary}</p>
-      {affected.length > 0 && (cell.status === 'gap' || cell.status === 'overlap' || cell.status === 'conflict') && (
+      {cell.why && <p className="banner banner-info">{cell.why}</p>}
+      {affected.length > 0 && (cell.status === 'gap' || cell.status === 'overlap' || cell.status === 'ambiguous' || cell.status === 'conflict') && (
         <p className="impact">
           Affects {affected.length} units on the mechanical schedule: {affected.map((e) => e.tag).join(', ')}.
         </p>
@@ -229,7 +237,7 @@ function ReadingView({ reading }: { reading: Reading }) {
 }
 
 /** Trades the drawing notes name but never assign any work to. */
-export function UndefinedParties({ parties, onShow }: { parties: UndefinedParty[]; onShow?: (u: UndefinedParty) => void }) {
+export function UndefinedParties({ parties, onShow, onShowSupport }: { parties: UndefinedParty[]; onShow?: (u: UndefinedParty) => void; onShowSupport?: ShowBox }) {
   if (parties.length === 0) return null;
   return (
     <section className="panel" aria-labelledby="parties-h">
@@ -245,6 +253,16 @@ export function UndefinedParties({ parties, onShow }: { parties: UndefinedParty[
               {u.items.length > 0 && ` · in a note about ${u.items.join(', ').toLowerCase()}`}
             </p>
             <Quote text={u.sentence} marks={[u.quote.text]} />
+            {u.support && u.support.length > 0 && (
+              <>
+                <p className="hint">Supporting evidence that {u.name.toLowerCase()} work is in the set:</p>
+                <div className="sources">
+                  {u.support.map((t, i) => (
+                    <SheetQuoteCard key={i} t={t} onShow={onShowSupport} />
+                  ))}
+                </div>
+              </>
+            )}
             {onShow && (
               <div className="queue-actions">
                 <button type="button" className="btn btn-small" onClick={() => onShow(u)}>

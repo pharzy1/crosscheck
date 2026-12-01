@@ -1,6 +1,6 @@
-import { sheetOf, toLines, type Word } from './pdfTables.ts';
+import { sheetOf, toLines, type Airflow, type Word } from './pdfTables.ts';
 import { ITEMS } from './specs.ts';
-import type { Division, ResponsibilityCell, ResponsibilityClaim, Role, SheetQuote, UndefinedParty } from './types.ts';
+import type { Division, NoteQuestion, ResponsibilityCell, ResponsibilityClaim, Role, SheetQuote, SheetText, UndefinedParty } from './types.ts';
 
 /**
  * Who furnishes, installs and wires what, read from the drawings themselves:
@@ -14,16 +14,19 @@ import type { Division, ResponsibilityCell, ResponsibilityClaim, Role, SheetQuot
  * says so. Everything this produces is a candidate for a person to confirm.
  */
 
+/** Which items a general clause about "all motors" or "all controls" covers: motor-driven equipment and its controllers, and controls. */
+const GENERAL_KIND: Record<string, 'motor' | 'control' | undefined> = { 'Motor starters': 'motor', 'Variable frequency drives': 'motor' };
+
 /**
  * Interface items seen in drawing notes, in display order: the spec items plus
  * two that drawings mention by name. Roles are the ones that apply: wiring and
  * power items are themselves the wiring, and a disconnect switch's wiring is
  * the branch circuit, so neither has a separate "wire" role.
  */
-export const NOTE_ITEMS: { item: string; pattern: RegExp; roles: Role[] }[] = [
-  ...ITEMS.map((i) => ({ ...i, roles: (/wiring|power to|disconnect/i.test(i.item) ? ['furnish', 'install'] : ['furnish', 'install', 'wire']) as Role[] })),
-  { item: 'Thermostats', pattern: /\bthermostats?\b/i, roles: ['furnish', 'install', 'wire'] },
-  { item: 'Motors', pattern: /\bmotors\b(?!\s+starters?)/i, roles: ['furnish', 'install', 'wire'] },
+export const NOTE_ITEMS: { item: string; pattern: RegExp; roles: Role[]; kind?: 'motor' | 'control' }[] = [
+  ...ITEMS.map((i) => ({ ...i, roles: (/wiring|power to|disconnect/i.test(i.item) ? ['furnish', 'install'] : ['furnish', 'install', 'wire']) as Role[], kind: GENERAL_KIND[i.item] })),
+  { item: 'Thermostats', pattern: /\bthermostats?\b/i, roles: ['furnish', 'install', 'wire'], kind: 'control' },
+  { item: 'Motors', pattern: /\bmotors\b(?!\s+starters?)/i, roles: ['furnish', 'install', 'wire'], kind: 'motor' },
 ];
 
 const TRADES: [RegExp, Division][] = [
@@ -239,7 +242,16 @@ function author(pageWords: Word[], sheet: string): { division: Division; quote: 
  * Read responsibility claims from every sentence on the sheets. Returns the
  * claims and the trades the notes name but never assign any work to.
  */
-export function readDrawingNotes(words: Word[], pageCount: number): { claims: ResponsibilityClaim[]; undefinedParties: UndefinedParty[] } {
+export interface NotesReading {
+  claims: ResponsibilityClaim[];
+  undefinedParties: UndefinedParty[];
+  /** Responsibilities no sheet assigns, and wiring a general clause may or may not cover. */
+  questions: NoteQuestion[];
+  /** Where the sheets define "provide", if they do. */
+  provide: SheetText | null;
+}
+
+export function readDrawingNotes(words: Word[], pageCount: number): NotesReading {
   const sentences = noteSentences(words, pageCount);
   const claims: ResponsibilityClaim[] = [];
   const authors = new Map<number, ReturnType<typeof author>>();
@@ -248,7 +260,7 @@ export function readDrawingNotes(words: Word[], pageCount: number): { claims: Re
     return authors.get(s.page)!;
   };
 
-  const push = (s: Sentence, item: string, itemQuote: SheetQuote, roles: Role[], roleQuote: SheetQuote, party: { division: Division; label: string }, partyQuote: SheetQuote, implied: string | null) => {
+  const push = (s: Sentence, item: string, itemQuote: SheetQuote, roles: Role[], roleQuote: SheetQuote, party: { division: Division; label: string }, partyQuote: SheetQuote, implied: string | null, extra: { general?: boolean; factory?: boolean } = {}) => {
     for (const role of roles) {
       claims.push({
         item,
@@ -259,12 +271,14 @@ export function readDrawingNotes(words: Word[], pageCount: number): { claims: Re
         qualifier: null,
         phrase: roleQuote.text,
         source: { document: `Sheet ${s.sheet}`, location: `p. ${s.page}${s.note ? `, note ${s.note}` : ''}`, text: s.text },
-        at: { page: s.page, sheet: s.sheet, quotes: [itemQuote, roleQuote, partyQuote, wordsQuote(s.words, 'sentence')], implied },
+        at: { page: s.page, sheet: s.sheet, quotes: [itemQuote, roleQuote, partyQuote, wordsQuote(s.words, 'sentence')], implied, ...extra },
       });
     }
   };
 
   let lastImperative: { s: Sentence; roles: Role[]; roleQuote: SheetQuote } | null = null;
+  // "… NECESSARY TO COMPLETE CONNECTION OF ALL MOTORS AND CONTROLS": wiring for every motor-driven item and control on the set.
+  const generalClauses: { s: Sentence; kinds: ('motor' | 'control')[]; itemQuote: SheetQuote; roleQuote: SheetQuote; party: { division: Division; label: string }; partyQuote: SheetQuote; who: string }[] = [];
   for (const s of sentences) {
     const upper = s.text.toUpperCase();
     const fromTitle = s.scheduleTitle ? itemsIn({ ...s, text: s.scheduleTitle.map((w) => w.text).join(' ') }, 0, Infinity) : [];
@@ -318,7 +332,11 @@ export function readDrawingNotes(words: Word[], pageCount: number): { claims: Re
       const roleQuote = quote(s, vs, ve, 'role');
       const implied = `no party named; ${who.what}`;
       const party = { division: who.division, label: who.quote.text };
-      for (const { item, q } of itemsIn(s, ve, objEnd).map((i) => ({ item: i.item, q: quote(s, i.start, i.end, 'item') }))) push(s, item, q, roles, roleQuote, party, who.quote, implied);
+      for (const { item, q } of itemsIn(s, ve, objEnd).map((i) => ({ item: i.item, q: quote(s, i.start, i.end, 'item') }))) {
+        // "PROVIDE FACTORY MOTOR STARTERS": part of the unit as shipped.
+        const factory = /\bFACTORY\s*$/.test(upper.slice(0, q.text ? upper.indexOf(q.text, ve) : 0));
+        push(s, item, q, roles, roleQuote, party, who.quote, factory ? `${implied}; factory item, internal to the unit` : implied, factory ? { factory } : {});
+      }
       // "FURNISH AND INSTALL ALL CONDUIT, WIRING … TO COMPLETE CONNECTION OF ALL MOTORS AND CONTROLS": the wiring to those items.
       if (/\bWIRING\b/.test(upper.slice(ve, objEnd))) {
         const conn = /\bCONNECTION\s+OF\s+(?:ALL\s+)?/d.exec(upper.slice(objEnd));
@@ -326,6 +344,19 @@ export function readDrawingNotes(words: Word[], pageCount: number): { claims: Re
           const from = objEnd + conn.indices[0]![1];
           for (const { item, q } of itemsIn(s, from, s.text.length).map((i) => ({ item: i.item, q: quote(s, i.start, i.end, 'item') }))) {
             push(s, item, q, ['wire'], quote(s, vs, objEnd, 'role'), party, who.quote, implied);
+          }
+          const all = /^(MOTORS(?:\s+AND\s+CONTROLS)?|CONTROLS(?:\s+AND\s+MOTORS)?)\b/.exec(upper.slice(from));
+          if (/\bALL\s+$/.test(upper.slice(0, from)) && all) {
+            const start = upper.lastIndexOf('ALL', from);
+            generalClauses.push({
+              s,
+              kinds: [...(/MOTORS/.test(all[1]!) ? ['motor' as const] : []), ...(/CONTROLS/.test(all[1]!) ? ['control' as const] : [])],
+              itemQuote: quote(s, start, from + all[1]!.length, 'item'),
+              roleQuote: quote(s, vs, objEnd, 'role'),
+              party,
+              partyQuote: who.quote,
+              who: who.what,
+            });
           }
         }
       }
@@ -349,6 +380,15 @@ export function readDrawingNotes(words: Word[], pageCount: number): { claims: Re
     }
   }
 
+  // General clauses: the wire role for every motor-driven item and control the set mentions, unless that sentence already named it.
+  for (const g of generalClauses) {
+    for (const { item, roles, kind } of NOTE_ITEMS) {
+      if (!kind || !g.kinds.includes(kind) || !roles.includes('wire')) continue;
+      if (!claims.some((c) => c.item === item) || claims.some((c) => c.item === item && c.role === 'wire' && c.source.text === g.s.text)) continue;
+      push(g.s, item, g.itemQuote, ['wire'], g.roleQuote, g.party, g.partyQuote, `assigned by general clause; no party named; ${g.who}`, { general: true });
+    }
+  }
+
   // Trades the notes name but never give any work to.
   const assigned = new Set(claims.map((c) => c.party));
   const seen = new Set<string>();
@@ -360,10 +400,137 @@ export function readDrawingNotes(words: Word[], pageCount: number): { claims: Re
       if ((hit && assigned.has(hit[1])) || seen.has(name)) continue;
       seen.add(name);
       const noteItems = [...new Set(sentences.filter((x) => x.noteId === s.noteId).flatMap((x) => itemsIn(x, 0, x.text.length).map((i) => i.item)))];
-      undefinedParties.push({ name, quote: quote(s, m.indices![0]![0], m.indices![0]![1], 'party'), sheet: s.sheet, sentence: s.text, items: noteItems });
+      const support = noteItems.flatMap((item) => legendEntries(words, pageCount, m[1]!.replace(/\s+/g, ' '), item));
+      undefinedParties.push({ name, quote: quote(s, m.indices![0]![0], m.indices![0]![1], 'party'), sheet: s.sheet, sentence: s.text, items: noteItems, ...(support.length ? { support } : {}) });
     }
   }
-  return { claims, undefinedParties };
+  return { claims, undefinedParties, questions: noteQuestions(sentences, claims), provide: provideDefinition(sentences) };
+}
+
+const located = (s: Sentence, q: Omit<SheetQuote, 'label'>, where = `${s.sheet}${s.note ? ` note ${s.note}` : ''}`): SheetText => ({ text: q.text, box: q.box, sheet: s.sheet, where });
+const sentenceText = (s: Sentence) => located(s, wordsQuote(s.words, 'sentence'));
+
+/**
+ * Legend or symbol-list entries that name a trade and an item together, e.g.
+ * "FIRE ALARM DUCT SMOKE DETECTOR WITH SAMPLING TUBE" on an electrical legend.
+ * Read line by line, since legends are lists rather than sentences.
+ */
+function legendEntries(words: Word[], pageCount: number, trade: string, item: string): SheetText[] {
+  const pattern = NOTE_ITEMS.find((i) => i.item === item)?.pattern;
+  if (!pattern) return [];
+  const out: SheetText[] = [];
+  for (let page = 1; page <= pageCount; page++) {
+    const pw = words.filter((w) => w.page === page);
+    if (pw.length === 0) continue;
+    for (const l of toLines(pw)) {
+      // Split the line where a wide gap separates columns.
+      const segs: Word[][] = [];
+      for (const w of l.words) {
+        const p = segs.at(-1)?.at(-1);
+        if (p && w.x0 - p.x1 < (w.bottom - w.top) * 2.2) segs.at(-1)!.push(w);
+        else segs.push([w]);
+      }
+      for (const seg of segs) {
+        const text = seg.map((w) => w.text).join(' ');
+        const at = new RegExp(String.raw`\b${trade.replace(/ /g, '\\s+')}\s+(?=${pattern.source})`, 'i').exec(text);
+        if (!at) continue;
+        // The entry runs from the trade name to the end of the segment ("S" symbol letters before it are not part of it).
+        const from = text.slice(0, at.index).split(' ').filter(Boolean).length;
+        const ws = seg.slice(from);
+        out.push({ text: ws.map((w) => w.text).join(' '), box: wordsQuote(ws, 'item').box, sheet: sheetOf(pw) || `p. ${page}`, where: `${sheetOf(pw) || `p. ${page}`} legend` });
+      }
+    }
+  }
+  return out;
+}
+
+/** A definition of "provide" anywhere on the sheets ("PROVIDE: FURNISH AND INSTALL", 'THE TERM "PROVIDE" SHALL MEAN …'). */
+function provideDefinition(sentences: Sentence[]): SheetText | null {
+  const DEF = /["“]PROVIDE["”]\s*(?:,|IN\s+ITS\s+ENTIRETY,?)?\s*(?:SHALL\s+MEAN|MEANS|IS\s+DEFINED|:|=|-)|\bPROVIDE\s*(?::|=|-|SHALL\s+MEAN|MEANS)\s*(?:TO\s+)?FURNISH/i;
+  for (const s of sentences) if (DEF.test(s.text)) return sentenceText(s);
+  return null;
+}
+
+/** Questions the notes raise outside the grid: work assigned to no one, and wiring a general clause may or may not cover. */
+function noteQuestions(sentences: Sentence[], claims: ResponsibilityClaim[]): NoteQuestion[] {
+  const out: NoteQuestion[] = [];
+
+  // "SMOKE DETECTORS SHALL BE TESTED BY AN APPROVED TESTING AGENCY …" with no sheet saying who engages the agency.
+  const ENGAGE = /\b(ENGAGE|RETAIN|HIRE|EMPLOY|PAY\s+FOR|CONTRACT\s+WITH)\b[^.]{0,80}\b(TESTING\s+AGENCY|SPECIAL\s+INSPECTOR)|\b(TESTING\s+AGENCY|SPECIAL\s+INSPECTOR)[^.]{0,60}\b(ENGAGED|RETAINED|HIRED|EMPLOYED|PAID)\s+BY\b/i;
+  const engaged = sentences.find((s) => ENGAGE.test(s.text));
+  for (const s of sentences) {
+    const m = /\b([A-Z ]+?)\s+SHALL\s+BE\s+(TESTED|INSPECTED)\s+BY\s+AN?\s+(?:APPROVED\s+)?(TESTING\s+AGENCY|SPECIAL\s+INSPECTOR)/.exec(s.text);
+    if (!m || engaged) continue;
+    const what = m[1]!.trim().replace(/^\d+\.\s*/, '');
+    const sameNote = sentences.filter((x) => x.noteId === s.noteId);
+    out.push({
+      key: `not_assigned:${what}:${s.sheet}`,
+      kind: 'not_assigned',
+      severity: 'check',
+      subject: `${what.toLowerCase().replace(/^./, (c) => c.toUpperCase())} testing: responsibility not assigned (candidate RFI)`,
+      detail: `${s.sheet}${s.note ? ` note ${s.note}` : ''} says ${what.toLowerCase()} shall be ${m[2]!.toLowerCase()} ${m[0].slice(m[0].search(/\bBY\b/)).toLowerCase()}, but no sheet says which party engages and pays for it.${sameNote.some((x) => /INSTALLING\s+CONTRACTOR/.test(x.text)) ? ' The note rules out the installing contractor and names no one else.' : ''} Confirm who engages it, so it is priced.`,
+      quotes: sameNote.map(sentenceText),
+    });
+  }
+
+  // VRF communication wiring: thermostats come from the unit manufacturer, and the only wiring assignment is a general clause.
+  const vrf = sentences.map((s) => ({ s, m: /\bVARIABLE\s+REFRIGERANT\s+FLOW\b[A-Z ]*?\bSCHEDULE\b/d.exec(s.text) })).find((x) => x.m);
+  const byMaker = claims.find((c) => c.item === 'Thermostats' && c.role === 'furnish' && /MANUFACTURER/.test(c.partyLabel ?? ''));
+  const wire = claims.filter((c) => c.item === 'Thermostats' && c.role === 'wire');
+  if (vrf && byMaker && wire.length > 0 && wire.every((c) => c.at?.general)) {
+    const g = wire[0]!;
+    const clause = sentences.find((s) => s.text === g.source.text)!;
+    const includes = sentences.find((s) => s.noteId === clause.noteId && THIS_SHALL_INCLUDE.test(s.text));
+    const maker = sentences.find((s) => s.text === byMaker.source.text)!;
+    const mentioned = sentences.some((s) => /\b(COMMUNICATION|TRANSMISSION)\s+(WIRING|CABLE|LINE)S?\b/.test(s.text));
+    out.push({
+      key: 'confirm:vrf-communication-wiring',
+      kind: 'confirm',
+      severity: 'check',
+      subject: 'VRF communication wiring: confirm it is in the Division 26 control wiring (candidate RFI)',
+      detail: `The thermostats are by the fan coil manufacturer (${maker.sheet}${maker.note ? ` note ${maker.note}` : ''}), and the only wiring assignment is ${clause.sheet}'s general clause giving Division 26 the wiring to "all motors and controls"${includes ? ', including "high and low voltage control wiring"' : ''}. Confirm whether that includes the VRF system's communication (transmission) wiring between the fan coils, branch circuit controllers and condensing units.${mentioned ? '' : ' No note on the sheets mentions communication or transmission wiring.'}`,
+      quotes: [sentenceText(clause), ...(includes ? [sentenceText(includes)] : []), sentenceText(maker), located(vrf.s, quote(vrf.s, vrf.m!.indices![0]![0], vrf.m!.indices![0]![1], 'item'), vrf.s.sheet)],
+    });
+  }
+  return out;
+}
+
+/**
+ * Whether a "provide duct smoke detectors for HVAC units supplying N CFM or
+ * more" note applies to any unit, using airflow from the equipment schedules
+ * only. Units with no scheduled airflow are not judged.
+ */
+export interface Applicability {
+  threshold: number;
+  note: SheetText;
+  scheduled: Airflow[];
+  meeting: Airflow[];
+}
+
+export function smokeDetectorApplicability(claims: ResponsibilityClaim[], airflow: Airflow[]): Applicability | null {
+  for (const c of claims.filter((x) => x.item === 'Duct smoke detectors' && x.at)) {
+    const m = /\bSUPPLYING\s+([\d,]+)\s+CFM\s+OR\s+MORE\b/.exec(c.source.text);
+    if (!m) continue;
+    const threshold = Number(m[1]!.replace(/,/g, ''));
+    const sentence = c.at!.quotes.find((q) => q.label === 'sentence')!;
+    return {
+      threshold,
+      note: { text: sentence.text, box: sentence.box, sheet: c.at!.sheet, where: `${c.at!.sheet}${/note (\S+)/.exec(c.source.location)?.[0] ? ` ${/note (\S+)/.exec(c.source.location)![0]}` : ''}`, doc: c.at!.doc },
+      scheduled: airflow,
+      meeting: airflow.filter((a) => a.cfm >= threshold),
+    };
+  }
+  return null;
+}
+
+/** Why an applicability check downgrades the smoke detector cells, or null when it doesn't. */
+export function applicabilityNote(a: Applicability | null): string | null {
+  if (!a || a.meeting.length > 0) return null;
+  const counts = [...new Map(a.scheduled.map((x) => [x.cfm, a.scheduled.filter((y) => y.cfm === x.cfm).length])).entries()].sort((p, q) => p[0] - q[0]);
+  const sheets = [...new Set(a.scheduled.map((x) => x.sheet))].join(', ');
+  return a.scheduled.length === 0
+    ? `${a.note.where} requires them only for units supplying ${a.threshold.toLocaleString('en-US')} CFM or more, and no equipment schedule gives a supply airflow, so whether any unit qualifies is unknown.`
+    : `${a.note.where} requires them only for HVAC units supplying ${a.threshold.toLocaleString('en-US')} CFM or more. The scheduled supply airflows (${sheets}) are ${counts.map(([cfm, n]) => `${cfm} CFM (${n} unit${n === 1 ? '' : 's'})`).join(' and ')}; none reaches ${a.threshold.toLocaleString('en-US')}. Units with no scheduled airflow are not judged. Downgraded to a note: the detectors may not be required.`;
 }
 
 const who = (c: ResponsibilityClaim) => (c.party === 'others' ? (c.partyLabel ?? 'others') : `Division ${c.party}${c.partyLabel && !/^[A-Z]{1,2}\d/.test(c.partyLabel) && !/^DIVISION/i.test(c.partyLabel) ? ` (${c.partyLabel.toLowerCase()})` : ''}`);
@@ -378,15 +545,19 @@ const where = (c: ResponsibilityClaim) => `${c.source.document}, ${c.source.loca
  * - consistent / single-source: one trade, said once or more than once
  * All of them are candidates for a person to confirm, not verdicts.
  */
-export function noteMatrix(claims: ResponsibilityClaim[]): ResponsibilityCell[] {
+export function noteMatrix(claims: ResponsibilityClaim[], facts: { provide?: SheetText | null; applicability?: Applicability | null } = {}): ResponsibilityCell[] {
   const cells: ResponsibilityCell[] = [];
+  const downgrade = applicabilityNote(facts.applicability ?? null);
   for (const { item, roles } of NOTE_ITEMS) {
     const mine = claims.filter((c) => c.item === item);
     if (mine.length === 0) continue;
+    // Factory items are part of the unit as shipped: shown, but never a scope gap.
+    const required = mine.filter((c) => !c.at?.factory);
     for (const role of roles) {
       const cs = mine.filter((c) => c.role === role);
       const parties = [...new Map(cs.map((c) => [partyKey(c), c])).values()];
       const verb = { furnish: 'furnishes', install: 'installs', wire: 'wires' }[role];
+      if (cs.length === 0 && required.length === 0) continue;
       if (cs.length === 0) {
         const related = role === 'wire' ? claims.filter((c) => c.item === 'Control wiring') : [];
         cells.push({
@@ -398,6 +569,19 @@ export function noteMatrix(claims: ResponsibilityClaim[]): ResponsibilityCell[] 
             related.length ? ` ${where(related[0]!)} gives "${related[0]!.at?.quotes.find((q) => q.label === 'item')?.text ?? 'control wiring'}" to ${who(related[0]!)}; it may cover this. Confirm.` : ' Confirm with the engineer.'
           }`,
         });
+      } else if (parties.length > 1 && parties.some((c) => /^PROVIDE$/i.test(c.phrase))) {
+        // One side only says "PROVIDE": whether that includes installing is a matter of definition.
+        const said = parties.map((c) => `${where(c)} says ${/^PROVIDE$/i.test(c.phrase) ? `"PROVIDE" (${who(c)})` : `${who(c)} ("${c.phrase}")`}`).join('; ');
+        cells.push({
+          item,
+          role,
+          status: 'ambiguous',
+          claims: cs,
+          summary: `${downgrade && item === 'Duct smoke detectors' ? '' : 'Candidate RFI. '}Ambiguous: both trades may price ${role === 'install' ? 'installation' : role === 'furnish' ? 'furnishing' : 'wiring'}. ${said}. ${
+            facts.provide ? `The set defines "provide" (${facts.provide.where}): "${facts.provide.text}"` : `'provide' is not defined on the sheets, so it is unclear whether it includes ${role === 'install' ? 'installation' : role === 'wire' ? 'wiring' : 'furnishing'}.`
+          } Confirm which trade carries it, so it is priced once.`,
+          ...(downgrade && item === 'Duct smoke detectors' ? { severity: 'info' as const, why: downgrade } : {}),
+        });
       } else if (parties.length > 1) {
         cells.push({
           item,
@@ -408,15 +592,27 @@ export function noteMatrix(claims: ResponsibilityClaim[]): ResponsibilityCell[] 
         });
       } else {
         const sources = new Set(cs.map(where));
+        const general = cs.every((c) => c.at?.general) ? ' Assigned by general clause, not by a note naming this item.' : '';
+        const factory = cs.every((c) => c.at?.factory) ? ' Factory item, internal to the unit.' : '';
         cells.push({
           item,
           role,
           status: sources.size > 1 ? 'consistent' : 'single-source',
           claims: cs,
-          summary: sources.size > 1 ? `Every note agrees: ${who(cs[0]!)} ${verb} it.` : `Only ${where(cs[0]!)} says who ${verb} it: ${who(cs[0]!)}.`,
+          summary: (sources.size > 1 ? `Every note agrees: ${who(cs[0]!)} ${verb} it.` : `Only ${where(cs[0]!)} says who ${verb} it: ${who(cs[0]!)}.`) + general + factory,
         });
       }
     }
   }
   return cells;
+}
+
+/** Every phrase on the given pages that matches `re`, quoted with its box (e.g. a schedule's general notes). */
+export function findSheetText(words: Word[], pages: number[], re: RegExp): SheetText[] {
+  const out: SheetText[] = [];
+  for (const s of noteSentences(words.filter((w) => pages.includes(w.page)), Math.max(0, ...pages))) {
+    const m = new RegExp(re.source, re.flags.replace('g', '') + (re.flags.includes('d') ? '' : 'd')).exec(s.text);
+    if (m?.indices) out.push(located(s, quote(s, m.indices[0]![0], m.indices[0]![1], 'sentence')));
+  }
+  return out;
 }

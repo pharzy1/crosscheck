@@ -4,7 +4,9 @@
 import { readFileSync } from 'node:fs';
 import { analyze } from '../src/core/analyze.ts';
 import { parseCsv } from '../src/core/csv.ts';
-import { extractSchedules, type Word } from '../src/core/pdfTables.ts';
+import { findSheetText } from '../src/core/drawingNotes.ts';
+import { CONN_HEADER, extractConnections, extractSchedules, type Word } from '../src/core/pdfTables.ts';
+import { crossCheck } from '../src/core/threeDocs.ts';
 import { canonicalTag, parseMechanicalSchedule, parsePanelSchedules } from '../src/core/schedules.ts';
 
 const fixture = (f: string) => readFileSync(new URL(`../tests/fixtures/${f}`, import.meta.url), 'utf8');
@@ -33,4 +35,21 @@ console.log(`  units     ${eqOk}/${truthEq.length} match the hand transcription 
 console.log(`  circuits  ${ckOk}/${truthCk.length} equipment circuits match (breaker, poles)`);
 console.log(`  findings  ${fromPdf.filter((f) => fromLabels.has(fk(f))).length}/${fromLabels.size} match the findings from the transcription`);
 for (const f of fromPdf) console.log(`    ${f.severity === 'must-fix' ? 'conflict' : f.severity === 'check' ? 'verify  ' : 'note    '} ${f.title}`);
-process.exitCode = eqOk === truthEq.length && ckOk === truthCk.length && fromPdf.length === fromLabels.size ? 0 : 1;
+
+// New in this round, reported apart so the numbers above stay comparable: sheet E6.00's connection schedule and the three-schedule cross-check.
+const e6 = (JSON.parse(fixture('yavapai-notes.words.json')) as Word[]).filter((w) => w.page === 34);
+const connLabels = parseCsv(fixture('yavapai-connection-labels.csv'));
+const conn = extractConnections(e6, 39);
+const cols = connLabels[0]!.map((h) => CONN_HEADER.indexOf(h));
+const connOk = connLabels.slice(1).filter((l) => conn.rows.some((r) => cols.every((i, k) => r[i] === l[k]))).length;
+const notes = {
+  disconnects: findSheetText(e6, [34], /\d\)\s*DISCONNECTS\s+ARE\s+SHOWN\s+AS\s+FRAME\s+RATING\s*\/\s*FUSE\s+SIZE\./),
+  conductors: findSheetText(e6, [34], /[A-Z]\.\s*CONDUCTOR\s+SIZES\s+BASED\s+ON[^]*$/),
+};
+const cross = crossCheck({ mechanical: x.mechanical, panels: x.panels, connections: conn.rows, provenance: { ...x.provenance, ...conn.provenance }, notes });
+console.log('');
+console.log('  New: E6.00 Mechanical Equipment Connection Schedule (layout reader)');
+console.log(`  rows      ${connOk}/${connLabels.length - 1} match the hand transcription exactly (every column but KW, which is blacked out on the sheet)`);
+console.log(`  new findings, M2.00 vs E6.00 vs E7.00 (${cross.filter((f) => f.severity !== 'info').length} to verify, ${cross.filter((f) => f.severity === 'info').length} note)`);
+for (const f of cross) console.log(`    ${f.severity === 'must-fix' ? 'conflict' : f.severity === 'check' ? 'verify  ' : 'note    '} ${f.title}`);
+process.exitCode = eqOk === truthEq.length && ckOk === truthCk.length && fromPdf.length === fromLabels.size && connOk === connLabels.length - 1 ? 0 : 1;

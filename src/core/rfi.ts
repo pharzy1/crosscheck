@@ -1,5 +1,6 @@
 import { canonicalTag } from './schedules.ts';
-import type { Equipment, Finding, ResponsibilityCell, ResponsibilityStatus, UndefinedParty, UnclearSentence } from './types.ts';
+import type { CrossFinding } from './threeDocs.ts';
+import type { Equipment, Finding, NoteQuestion, ResponsibilityCell, ResponsibilityStatus, UndefinedParty, UnclearSentence } from './types.ts';
 
 export const findingKey = (f: Pick<Finding, 'tag' | 'code'>) => `finding:${canonicalTag(f.tag)}:${f.code}`;
 export const scopeKey = (item: string, status: ResponsibilityStatus) => `scope:${item}:${status}`;
@@ -135,12 +136,12 @@ function cellRfi(cells: ResponsibilityCell[], equipment: Equipment[]): Omit<Rfi,
   }
   return {
     key: scopeKey(cell.item, cell.status),
-    subject: `${cell.item}: ${cell.status === 'overlap' ? 'assigned to two divisions' : cell.status === 'gap' ? 'not assigned to any division' : 'conflicting responsibility'} (${roles})`,
+    subject: `${cell.item}: ${cell.status === 'overlap' ? 'assigned to two divisions' : cell.status === 'ambiguous' ? 'ambiguous, both trades may price it' : cell.status === 'gap' ? 'not assigned to any division' : 'conflicting responsibility'} (${roles})`,
     references: refs(sources),
-    question: `The documents disagree on who will ${roles} ${cell.item.toLowerCase()}. ${quotes}${scope} Please confirm which trade carries this scope.`,
+    question: `${cell.status === 'ambiguous' ? cell.summary.replace(/^Candidate RFI\. /, '') : `The documents disagree on who will ${roles} ${cell.item.toLowerCase()}.`} ${quotes}${scope} Please confirm which trade carries this scope.`,
     proposal: `Revise one section so both read the same, for example by adding the item to a responsibility matrix in Section 23 05 00 and Section 26 05 00.`,
     bidNote:
-      cell.status === 'overlap'
+      cell.status === 'overlap' || cell.status === 'ambiguous'
         ? `Coordinate with the other trade so the scope is carried once; qualify your bid if you exclude it.`
         : `Assume nobody else carries it: either include it and say so, or exclude it in writing.`,
   };
@@ -166,10 +167,19 @@ function unclearRfi(u: UnclearSentence, cells: ResponsibilityCell[]): Omit<Rfi, 
 }
 
 /** One pre-bid RFI per actionable finding, responsibility disagreement and unclear sentence, numbered in order. */
-export function draftRfis(findings: Finding[], cells: ResponsibilityCell[], equipment: Equipment[], unclear: UnclearSentence[] = [], undefinedParties: UndefinedParty[] = []): Rfi[] {
+export function draftRfis(
+  findings: Finding[],
+  cells: ResponsibilityCell[],
+  equipment: Equipment[],
+  unclear: UnclearSentence[] = [],
+  undefinedParties: UndefinedParty[] = [],
+  questions: NoteQuestion[] = [],
+  cross: CrossFinding[] = [],
+): Rfi[] {
   const disputed = new Map<string, ResponsibilityCell[]>();
   for (const c of cells) {
-    if (c.status !== 'gap' && c.status !== 'overlap' && c.status !== 'conflict') continue;
+    if (c.status !== 'gap' && c.status !== 'overlap' && c.status !== 'ambiguous' && c.status !== 'conflict') continue;
+    if (c.severity === 'info') continue;
     const key = `${c.item}\u0000${c.status}`;
     disputed.set(key, [...(disputed.get(key) ?? []), c]);
   }
@@ -180,11 +190,31 @@ export function draftRfis(findings: Finding[], cells: ResponsibilityCell[], equi
       key: `party:${u.name}`,
       subject: `${u.name.toLowerCase().replace(/^./, (c) => c.toUpperCase())}: named, scope not defined (candidate RFI)`,
       references: [`Sheet ${u.sheet}, p. ${u.quote.box.page}`],
-      question: `Sheet ${u.sheet} says: “${u.sentence}” No other note or schedule in the set says what the ${u.name.toLowerCase()} furnishes, installs or wires${u.items.length ? `, including ${u.items.join(', ').toLowerCase()}` : ''}. Please confirm the ${u.name.toLowerCase()}'s scope and whether it is part of this contract.`,
+      question: `Sheet ${u.sheet} says: “${u.sentence}” No other note or schedule in the set says what the ${u.name.toLowerCase()} furnishes, installs or wires${u.items.length ? `, including ${u.items.join(', ').toLowerCase()}` : ''}.${(u.support ?? []).map((x) => ` The ${x.where} shows “${x.text}”.`).join('')} Please confirm the ${u.name.toLowerCase()}'s scope and whether it is part of this contract.`,
       proposal: `Define the ${u.name.toLowerCase()}'s scope, or state that it is by others under a separate contract.`,
       bidNote: `Exclude work by the ${u.name.toLowerCase()} in writing unless the answer puts it in your scope.`,
     })),
+    ...questions
+      .filter((q) => q.severity !== 'info')
+      .map((q) => ({
+        key: q.key,
+        subject: q.subject,
+        references: [...new Set(q.quotes.map((x) => `Sheet ${x.where}, p. ${x.box.page}`))],
+        question: `${q.detail} ${q.quotes.map((x) => `${x.where}: “${x.text}”`).join(' ')}`,
+        proposal: q.kind === 'confirm' ? 'State in a note whether it is included, and which trade carries it.' : 'Name the party that engages and pays for it.',
+        bidNote: q.kind === 'confirm' ? 'Qualify your bid on whether it is included.' : 'Exclude it in writing unless the answer puts it in your scope.',
+      })),
     ...findings.filter((f) => f.severity !== 'info').map(findingRfi),
+    ...cross
+      .filter((f) => f.severity !== 'info')
+      .map((f) => ({
+        key: `cross:${f.code}:${f.tags.join(',') || f.id}`,
+        subject: `${f.title} (candidate RFI)`,
+        references: [...new Set(f.values.map((v) => `Sheet ${v.sheet}${v.box ? `, p. ${v.box.page}` : ''}`))],
+        question: `${f.detail}${f.quotes.map((x) => ` ${x.where}: “${x.text}”`).join('')}`,
+        proposal: 'Revise the documents so they agree.',
+        bidNote: 'Price per the panel schedule and qualify the difference.',
+      })),
   ].filter((r): r is Omit<Rfi, 'number'> => r !== null);
   return drafts.map((r, i) => ({ number: `RFI-${String(i + 1).padStart(3, '0')}`, ...r }));
 }
