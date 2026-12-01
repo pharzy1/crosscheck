@@ -37,6 +37,53 @@ export const COPPER_75C_AMPACITY: Record<string, number> = {
   '750': 475,
 };
 
+/**
+ * Allowable ampacity of copper conductors, 60 °C column of NEC Table 310.16,
+ * for sizes up to #1 AWG. Used only where a drawing set states a 60 °C basis
+ * for these sizes (Yavapai E6.00 note B). These numbers must be verified
+ * against NEC Table 310.16 in the edition adopted for the project.
+ */
+export const COPPER_60C_AMPACITY: Record<string, number> = {
+  '#14': 15,
+  '#12': 20,
+  '#10': 30,
+  '#8': 40,
+  '#6': 55,
+  '#4': 70,
+  '#3': 85,
+  '#2': 95,
+  '#1': 110,
+};
+
+/** AWG sizes from smallest to largest, then 1/0..4/0 and kcmil, so "up to #1" can be tested. */
+const SIZE_ORDER = ['#14', '#12', '#10', '#8', '#6', '#4', '#3', '#2', '#1', '1/0', '2/0', '3/0', '4/0', '250', '300', '350', '400', '500', '600', '700', '750'];
+
+/** A drawing set's own ampacity basis: "APPLIED AT 60° C AMPACITIES FOR SIZES UP TO #1 AWG, AND 75° C, AMPACITIES FOR SIZES LARGER THAN #1". */
+export interface AmpacityBasis {
+  low: 60 | 75;
+  upTo: string;
+  high: 60 | 75;
+}
+
+export function parseAmpacityBasis(text: string): AmpacityBasis | null {
+  const m = /APPLIED\s+AT\s+(60|75)\s*°\s*C\s+AMPACITIES\s+FOR\s+SIZES\s+UP\s+TO\s+#\s*(\d+)\s+AWG,?\s+AND\s+(60|75)\s*°\s*C/i.exec(text.replace(/\s+/g, ' '));
+  return m ? { low: Number(m[1]) as 60 | 75, upTo: `#${m[2]}`, high: Number(m[3]) as 60 | 75 } : null;
+}
+
+/** Ampacity and the column it came from: the set's own basis when it states one, else the 75 °C column. */
+export function conductorAmpacity(conductor: string | null, basis: AmpacityBasis | null): { amps: number; column: 60 | 75 } | null {
+  if (!conductor) return null;
+  const column: 60 | 75 = basis && SIZE_ORDER.indexOf(conductor) >= 0 && SIZE_ORDER.indexOf(conductor) <= SIZE_ORDER.indexOf(basis.upTo) ? basis.low : basis ? basis.high : 75;
+  const amps = column === 60 ? COPPER_60C_AMPACITY[conductor] : COPPER_75C_AMPACITY[conductor];
+  return amps === undefined ? null : { amps, column };
+}
+
+/** The note a conductor finding carries when it uses the set's own basis. */
+export const SET_BASIS_NOTE = 'NEC Table 310.16, using the column the drawing set states for each size; verify against the adopted edition';
+
+/** Pointer for the conductor-protection question on shared branch circuits. */
+export const CONDUCTOR_PROTECTION_CITATION = 'NEC 240.4(D) and 240.4(G); verify against the adopted edition';
+
 /** Read the phase conductor size from wire text such as "3#8, #10G", "#12, #12G", "4#4/0" or "3-250 kcmil". */
 export function phaseConductor(wire: string): string | null {
   const t = wire.toUpperCase().replace(/\s+/g, ' ');

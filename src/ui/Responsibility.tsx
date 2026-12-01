@@ -109,7 +109,7 @@ export function ResponsibilityMatrix({
   );
 }
 
-export function CellDetail({ cell, equipment, onShowClaim }: { cell: ResponsibilityCell; equipment: Equipment[]; onShowClaim?: (c: ResponsibilityClaim) => void }) {
+export function CellDetail({ cell, equipment, onShowClaim, onShowBox }: { cell: ResponsibilityCell; equipment: Equipment[]; onShowClaim?: (c: ResponsibilityClaim) => void; onShowBox?: ShowBox }) {
   const affected = affectedEquipment(cell.item, equipment);
   return (
     <div className="detail">
@@ -121,6 +121,13 @@ export function CellDetail({ cell, equipment, onShowClaim }: { cell: Responsibil
       </h3>
       <p>{cell.summary}</p>
       {cell.why && <p className="banner banner-info">{cell.why}</p>}
+      {cell.evidence && cell.evidence.length > 0 && (
+        <div className="sources">
+          {cell.evidence.map((t, i) => (
+            <SheetQuoteCard key={i} t={t} onShow={onShowBox} />
+          ))}
+        </div>
+      )}
       {affected.length > 0 && (cell.status === 'gap' || cell.status === 'overlap' || cell.status === 'ambiguous' || cell.status === 'conflict') && (
         <p className="impact">
           Affects {affected.length} units on the mechanical schedule: {affected.map((e) => e.tag).join(', ')}.

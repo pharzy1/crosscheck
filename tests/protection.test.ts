@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { analyze } from '../src/core/analyze.ts';
+import { conductorAmpacity, parseAmpacityBasis } from '../src/core/electrical.ts';
+import { yavapaiSet } from './real.ts';
+
+// Real documents: Yavapai sheets M2.00, E6.00 and E7.00 with the notes that explain them (E4.01, E6.00 notes).
+const a = () => analyze(yavapaiSet());
+
+test('grouped fan coil circuits: each unit has its own 15 A fused disconnect, so no "breaker exceeds MOCP"', () => {
+  const f = a().coordination.findings;
+  assert.ok(!f.some((x) => x.code === 'shared_breaker_exceeds_mocp'));
+  const notes = f.filter((x) => x.code === 'grouped_fused');
+  assert.equal(notes.length, 10);
+  assert.ok(notes.every((x) => x.severity === 'info'));
+  const n = notes.find((x) => x.circuits?.[0] === 'AC3A 1-3-5')!;
+  assert.equal(n.title, 'Panel AC3A circuit 1-3-5: 40 A breaker, 4 units, each with its own fused disconnect (30/15/3)');
+  assert.deepEqual(n.quotes!.map((q) => `${q.where}: ${q.text}`), [
+    'E6.00: 1) DISCONNECTS ARE SHOWN AS FRAME RATING / FUSE SIZE.',
+    'E6.00 connection schedule column header: WIRE SIZE',
+    'E7.00 AC3A 1-3-5, notes column: R',
+    'E7.00 panel schedule notes: R - REUSE EXISTING CIRCUIT BREAKER FOR NEW LOAD',
+    'E4.01 note D flag note: 1. UTILIZE EXISTING BRANCH CIRCUIT AS NOTED TO CONNECT POWER TO NEW HVAC EQUIPMENT.',
+  ]);
+  // Breaker and conductor sizes, and which segment the wire size describes: the sheets don't say.
+  assert.match(n.detail, /Breaker: 40 A, 3-pole \(E7\.00\)\. Conductors: the panel schedule gives none; E6\.00 gives 3#12, 1#12 GND\./);
+  assert.match(n.detail, /Which segment that size describes can't be told from the sheets/);
+});
+
+test('one question, not a violation: confirm conductor protection, citing 240.4(D) and 240.4(G)', () => {
+  const q = a().coordination.findings.filter((x) => x.code === 'conductor_protection');
+  assert.equal(q.length, 1);
+  assert.equal(q[0]!.title, 'Confirm conductor protection on 10 shared circuits (#12 conductors on 40 A breakers)');
+  assert.equal(q[0]!.circuits!.length, 10);
+  assert.match(q[0]!.detail, /#12 copper is 20 A at the 60 °C column the set states for it/);
+  assert.match(q[0]!.detail, /NEC 240\.4\(D\) and 240\.4\(G\); verify against the adopted edition/);
+  assert.match(q[0]!.detail, /This is a question, not a finding of a violation\./);
+  // The 20 A BCC circuits carry #12 at 20 A: no question.
+  assert.deepEqual(q[0]!.circuits, ['AC3A 1-3-5', 'AC3A 9-11-13', 'AC2A 1-3-5', 'AC3A 2-4-6', 'AC2A 9-11-13', 'AC2A 2-4-6', 'AC1A 10-12-14', 'AC1A 2-4-6', 'AC1A 1-3-5', 'AC1A 9-11-13']);
+});
+
+test('duct smoke detectors: HX-1 is in scope at 8000 CFM, so the item is an RFI again', () => {
+  const r = a();
+  const cell = r.cells.find((c) => c.item === 'Duct smoke detectors' && c.role === 'install')!;
+  assert.equal(cell.status, 'ambiguous');
+  assert.equal(cell.severity, undefined);
+  assert.match(cell.why!, /^The 2,000 CFM note may apply to HX-1: M3\.11 says "VERIFY EXISTING HEAT RECOVERY UNIT \(HX-1\) MAINTAINS 8000 CFM AIR FLOW AT 1\.35 INCHES OF STATIC PRESSURE\."/);
+  assert.deepEqual(cell.evidence!.map((q) => `${q.where}: ${q.text}`), [
+    'E6.00 note 2: 2) PROVIDE DUCT SMOKE DETECTORS FOR ALL HVAC UNITS SUPPLYING 2,000 CFM OR MORE.',
+    'M3.11: VERIFY EXISTING HEAT RECOVERY UNIT (HX-1) MAINTAINS 8000 CFM AIR FLOW AT 1.35 INCHES OF STATIC PRESSURE.',
+    'MD1.11 note 2: 2. EXISTING HEAT RECOVERY UNIT (HX-1) TO REMAIN.',
+    'MD1.11 note 2: REMOVE SUPPLY FAN AND MOTOR STATER FROM WITHIN.',
+    'M3.11: 1. PROVIDE 7.5 HP NEMA PREMIUM EFFECIENCY MOTOR, CLASS F INSULATION.',
+    'M3.11: PROVIDE WITH ABB ACH580 VFD.',
+    'M3.11: REPLACE AIR FILTER WITH MERV 13 FILTER.',
+    'M3.11 plan tag: (E)HX-1 VFD-1',
+    'E4.11 plan tag: (E)HX-1',
+  ]);
+  assert.ok(r.rfis.some((x) => x.subject === 'Duct smoke detectors: ambiguous, both trades may price it (install)'));
+});
+
+test('one issue, one RFI, ranked: pricing first, then responsibility, then bookkeeping', () => {
+  const rfis = a().rfis;
+  assert.deepEqual(
+    rfis.map((r) => `${r.tier} ${r.subject}`),
+    [
+      '1 CU-D2: breaker exceeds nameplate MOCP (2 findings across M2.00, E7.00, E6.00)',
+      '1 CU-D1: M2.00 and E6.00 disagree on MCA (candidate RFI)',
+      '1 FC-E-7 / FC-D-8: likely one unit under 2 tags (4 findings across M2.00, E7.00, E6.00)',
+      '1 BCC-F-4 / BCC-D-5: likely one unit under 2 tags (3 findings across M2.00, E7.00, E6.00)',
+      '1 VFD-1: circuit not identified on the panel schedules (2 findings across M2.00, E7.00)',
+      '1 Confirm conductor protection on 10 shared circuits (#12 conductors on 40 A breakers)',
+      '2 Duct smoke detectors: ambiguous, both trades may price it (install)',
+      '2 Fire alarm contractor: named, scope not defined (candidate RFI)',
+      '2 Smoke detectors testing: responsibility not assigned (candidate RFI)',
+      '2 VRF communication wiring: confirm it is in the Division 26 control wiring (candidate RFI)',
+      '3 BCC-D-2: tag written differently on the panel schedule',
+    ],
+  );
+  // Every document an RFI cites can be opened at a box on that sheet.
+  const sheets = (i: number) => [...new Set(rfis[i]!.cites.map((c) => c.sheet))];
+  assert.deepEqual(sheets(0), ['M2.00', 'E6.00', 'E7.00']);
+  assert.deepEqual(sheets(2), ['M2.00', 'E6.00', 'E7.00']);
+  assert.ok(rfis.every((r) => r.stake.length > 0 && !/\$/.test(r.stake)));
+});
+
+describe('rule tests (hand-written values)', () => {
+  test("the set's ampacity basis is read from its own words and applied by size", () => {
+    const basis = parseAmpacityBasis('APPLIED AT 60° C AMPACITIES FOR SIZES UP TO #1 AWG, AND 75° C, AMPACITIES FOR SIZES LARGER THAN #1.');
+    assert.deepEqual(basis, { low: 60, upTo: '#1', high: 75 });
+    assert.deepEqual(conductorAmpacity('#12', basis), { amps: 20, column: 60 });
+    assert.deepEqual(conductorAmpacity('#1', basis), { amps: 110, column: 60 });
+    assert.deepEqual(conductorAmpacity('1/0', basis), { amps: 150, column: 75 });
+    assert.deepEqual(conductorAmpacity('#12', null), { amps: 25, column: 75 });
+  });
+});

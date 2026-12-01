@@ -1,6 +1,24 @@
-import { ampacity, checkBreaker, checkSupply, CONDUCTOR_NOTE, hasCompressor, mocpCitation } from './electrical.ts';
+import { ampacity, checkBreaker, checkSupply, CONDUCTOR_NOTE, CONDUCTOR_PROTECTION_CITATION, conductorAmpacity, hasCompressor, mocpCitation, phaseConductor, SET_BASIS_NOTE, type AmpacityBasis } from './electrical.ts';
 import { canonicalTag, spacedTag } from './schedules.ts';
-import type { Circuit, CoordinationRow, Equipment, Finding, FindingCode, Severity } from './types.ts';
+import type { ConnectionRow } from './threeDocs.ts';
+import type { Circuit, CoordinationRow, Equipment, Finding, FindingCode, Severity, SheetText } from './types.ts';
+
+/**
+ * What an electrical connection schedule adds to the coordination check, when
+ * the set has one: each unit's own disconnect and wire size, the schedule's
+ * key to its disconnect column, its wire-size column header, and the set's
+ * stated ampacity basis.
+ */
+export interface ConnectionContext {
+  rows: ConnectionRow[];
+  disconnectNote?: SheetText;
+  wireHeader?: SheetText;
+  basis?: { basis: AmpacityBasis; quote: SheetText };
+  /** Notes-column marks on panel circuits, with their legend ("R - REUSE EXISTING CIRCUIT BREAKER FOR NEW LOAD"), keyed "PANEL CIRCUIT". */
+  circuitMarks?: Record<string, SheetText[]>;
+  /** Notes that say existing branch circuits are reused ("UTILIZE EXISTING BRANCH CIRCUIT AS NOTED …"). */
+  reuseNotes?: SheetText[];
+}
 
 type Add = (code: FindingCode, tag: string, title: string, detail: string, evidence: Finding['evidence']) => Finding;
 
@@ -17,6 +35,8 @@ const SEVERITY: Record<FindingCode, Severity> = {
   shared_breaker_exceeds_mocp: 'check',
   possible_match: 'check',
   no_panel_schedules: 'info',
+  grouped_fused: 'info',
+  conductor_protection: 'check',
 };
 
 export const SEVERITY_ORDER: Record<Severity, number> = { 'must-fix': 0, check: 1, info: 2 };
@@ -35,7 +55,7 @@ export interface CoordinationResult {
  * nameplate asks for, through a breaker between the unit's MCA and MOCP, on
  * conductors that carry at least the MCA.
  */
-export function coordinate(equipment: Equipment[], circuits: Circuit[]): CoordinationResult {
+export function coordinate(equipment: Equipment[], circuits: Circuit[], conn?: ConnectionContext): CoordinationResult {
   const findings: Finding[] = [];
   let seq = 0;
   const add = (code: FindingCode, tag: string, title: string, detail: string, evidence: Finding['evidence']): Finding => {
@@ -97,6 +117,7 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
             [eq.source, guess.source],
           ),
         );
+        rowFindings.at(-1)!.circuits = [`${guess.panel} ${guess.circuit}`];
         rows.push({ tag: eq.tag, equipment: eq, circuit: guess, findings: rowFindings });
         continue;
       }
@@ -162,7 +183,7 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
     }
 
     if (circuit.tags.length > 1) {
-      if (!shared.has(circuit)) shared.set(circuit, groupFindings(circuit, byCanon, add));
+      if (!shared.has(circuit)) shared.set(circuit, groupFindings(circuit, byCanon, add, conn));
       for (const f of shared.get(circuit)!) push(f);
     } else {
       const breaker = checkBreaker(circuit.breaker, eq.mca, eq.mocp);
@@ -225,7 +246,7 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
   pairMislabels(findings);
   const merged = mergeRepeats(findings, rows);
   // Within a severity, lead with what changes equipment or protection, then missing feeds, then bookkeeping.
-  const CODE_ORDER: FindingCode[] = ['breaker_exceeds_mocp', 'voltage_mismatch', 'phase_mismatch', 'conductor_undersized', 'unfed_equipment', 'breaker_below_mca', 'shared_breaker_exceeds_mocp', 'orphan_circuit', 'possible_match', 'tag_variant', 'conductor_unknown', 'no_panel_schedules'];
+  const CODE_ORDER: FindingCode[] = ['breaker_exceeds_mocp', 'voltage_mismatch', 'phase_mismatch', 'conductor_undersized', 'unfed_equipment', 'breaker_below_mca', 'shared_breaker_exceeds_mocp', 'conductor_protection', 'orphan_circuit', 'possible_match', 'tag_variant', 'grouped_fused', 'conductor_unknown', 'no_panel_schedules'];
   merged.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || CODE_ORDER.indexOf(a.code) - CODE_ORDER.indexOf(b.code));
   return { rows, findings: merged, equipmentCount: equipment.length, circuitCount: equipmentCircuits.length };
 }
@@ -235,7 +256,7 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
  * the units' combined MCA, and a breaker above a unit's nameplate MOCP needs
  * the manufacturer's allowance or individual protection at each unit.
  */
-function groupFindings(c: Circuit, byCanon: Map<string, Equipment>, add: Add): Finding[] {
+function groupFindings(c: Circuit, byCanon: Map<string, Equipment>, add: Add, conn?: ConnectionContext): Finding[] {
   const units = c.tags.map((t) => byCanon.get(canonicalTag(t))).filter((e): e is Equipment => e !== undefined);
   if (units.length === 0) return [];
   const out: Finding[] = [];
@@ -243,7 +264,50 @@ function groupFindings(c: Circuit, byCanon: Map<string, Equipment>, add: Add): F
   const ev = [c.source, ...units.map((u) => u.source)];
   const totalMca = units.reduce((n, u) => n + (u.mca ?? 0), 0);
   const smallest = units.filter((u) => u.mocp !== null).sort((a, b) => a.mocp! - b.mocp!)[0];
-  if (smallest && c.breaker > smallest.mocp!) {
+  // Every unit on the circuit has its own fused disconnect, fused at or below its MOCP: the breaker isn't the unit's protection.
+  const rowOf = (t: string) => conn?.rows.find((r) => canonicalTag(r.tag) === canonicalTag(t));
+  const fused = c.tags.map((t) => {
+    const r = rowOf(t);
+    const m = r ? /^(\d+)\/(\d+)\/(\d)$/.exec(r.disconnect) : null;
+    const mocp = byCanon.get(canonicalTag(t))?.mocp ?? r?.mocp ?? null;
+    return r && m && mocp !== null && Number(m[2]) <= mocp ? { tag: t, row: r, fuse: Number(m[2]), mocp } : null;
+  });
+  if (conn && fused.every((f) => f !== null) && smallest && c.breaker > smallest.mocp!) {
+    const fs = fused as NonNullable<(typeof fused)[number]>[];
+    const sheet = fs[0]!.row.sheet;
+    const discs = [...new Set(fs.map((f) => f.row.disconnect))];
+    const wires = [...new Set(fs.map((f) => f.row.wire))];
+    const conductor = wires.length === 1 ? phaseConductor(wires[0]!) : null;
+    const amp = conductorAmpacity(conductor, conn.basis?.basis ?? null);
+    const marks = conn.circuitMarks?.[`${c.panel} ${c.circuit}`] ?? [];
+    const reused = marks[0]?.text === 'R';
+    const segment = `Which segment that size describes can't be told from the sheets: ${sheet} gives one wire size per unit row, under the column header "${conn.wireHeader?.text ?? 'WIRE SIZE'}", and no header or note says whether it is the shared branch circuit from the ${c.breaker} A breaker or each unit's run from its disconnect.${
+      reused ? ` ${c.sheet} marks this breaker "R" ("${marks[1]!.text}")${conn.reuseNotes?.[0] ? ` and ${conn.reuseNotes[0].where} says "${conn.reuseNotes[0].text}"` : ''}, so the branch circuit may be existing, and no sheet gives its conductor size.` : ''
+    }`;
+    const quotes = [conn.disconnectNote, conn.wireHeader, ...marks, ...(reused ? (conn.reuseNotes ?? []).slice(0, 1) : [])].filter((q): q is SheetText => !!q);
+    const note = add(
+      'grouped_fused',
+      units[0]!.tag,
+      `${label}: ${c.breaker} A breaker, ${fs.length} units, each with its own fused disconnect (${discs.join(', ')})`,
+      `${sheet} gives ${fs.map((f) => f.tag).join(', ')} each a disconnect of ${discs.join(' / ')}${conn.disconnectNote ? ` ("${conn.disconnectNote.text}")` : ''}, a ${[...new Set(fs.map((f) => f.fuse))].join('/')} A fuse at or below each unit's ${[...new Set(fs.map((f) => f.mocp))].join('/')} A MOCP, so the ${c.breaker} A breaker is not raised against the MOCP. Breaker: ${c.breaker} A, ${c.poles}-pole (${c.sheet}). Conductors: the panel schedule gives none; ${sheet} gives ${wires.join(' / ')}. ${segment}`,
+      ev,
+    );
+    note.quotes = quotes;
+    note.circuits = [`${c.panel} ${c.circuit}`];
+    out.push(note);
+    if (amp && amp.amps < c.breaker) {
+      const q = add(
+        'conductor_protection',
+        units[0]!.tag,
+        `${label}: confirm conductor protection (${conductor} conductors on a ${c.breaker} A breaker)`,
+        `The only conductor size the set gives for this circuit is ${wires[0]} (${sheet}); ${conductor} copper is ${amp.amps} A at the ${amp.column} °C column the set states for it (${SET_BASIS_NOTE}), below the ${c.breaker} A breaker. If those are the branch-circuit conductors from the breaker, confirm how they are protected (${CONDUCTOR_PROTECTION_CITATION}). If they are only the disconnect-to-unit runs, ask for the branch-circuit conductor size${reused ? ', since the breaker is marked for reuse and the existing branch conductors are not sized on any sheet' : ''}. This is a question, not a finding of a violation.`,
+        ev,
+      );
+      q.quotes = [...quotes, ...(conn.basis ? [conn.basis.quote] : [])];
+      q.circuits = [`${c.panel} ${c.circuit}`];
+      out.push(q);
+    }
+  } else if (smallest && c.breaker > smallest.mocp!) {
     out.push(
       add(
         'shared_breaker_exceeds_mocp',
@@ -311,6 +375,8 @@ function pairMislabels(findings: Finding[]) {
     used.add(match);
     o.detail += ` The mechanical schedule has ${match.tag} with no circuit; ${o.tag} may be ${match.tag} under the wrong tag.`;
     match.detail += ` Panel schedules feed ${o.tag}, which isn't scheduled; it may be this unit under the wrong tag.`;
+    o.related = [match.tag];
+    match.related = [o.tag];
   }
 }
 
@@ -341,6 +407,18 @@ function mergeRepeats(findings: Finding[], rows: CoordinationRow[]): Finding[] {
     head.detail = `${circuits.join('; ')}. Each of these ${breaker} A breakers feeds a group of units whose nameplates list ${mocp} A MOCP. Shared circuits can be acceptable where the manufacturer's instructions allow them. Question for the engineer: do they, or should each unit get its own protection? One question covers all ${fs.length} circuits.${cite ? ` (${cite})` : ''}`;
     head.evidence = fs.flatMap((f) => f.evidence.slice(0, 1));
     for (const f of fs.slice(1)) replaced.set(f, head);
+  }
+  // The same conductor-protection question on several circuits is one question.
+  const prot = findings.filter((f) => f.code === 'conductor_protection');
+  if (prot.length > 1) {
+    const head = prot[0]!;
+    const circuits = prot.flatMap((f) => f.circuits ?? []);
+    const m = /\((#\S+) conductors on a (\d+) A breaker\)/.exec(head.title);
+    head.title = `Confirm conductor protection on ${prot.length} shared circuits (${m ? `${m[1]} conductors on ${m[2]} A breakers` : 'conductors smaller than their breakers'})`;
+    head.detail = `${circuits.join('; ')}. ${head.detail.replace(/^.*?The only conductor size/, 'On each, the only conductor size')}`;
+    head.evidence = prot.flatMap((f) => f.evidence.slice(0, 1));
+    head.circuits = circuits;
+    for (const f of prot.slice(1)) replaced.set(f, head);
   }
   if (replaced.size === 0) return findings;
   for (const r of rows) r.findings = [...new Set(r.findings.map((f) => replaced.get(f) ?? f))];

@@ -8,7 +8,7 @@ import { XlsxError } from '../core/xlsx.ts';
 import { buildRequest, type Reading } from '../llm/request.ts';
 import { Changes } from './Changes.tsx';
 import { CoordinationTable, RowDetail } from './Coordination.tsx';
-import { CrossChecks, NoteQuestions } from './Quoted.tsx';
+import { CrossChecks, NoteQuestions, TopFindings } from './Quoted.tsx';
 import { Report } from './Report.tsx';
 import { CellDetail, cellKey, ResponsibilityMatrix, UndefinedParties, unclearKey, UnclearList, type ReviewState } from './Responsibility.tsx';
 import { RfiList } from './Rfis.tsx';
@@ -18,6 +18,9 @@ import { fileOf, readDocuments, type InFile, type ReadResult } from './readDocs.
 import { canonicalTag } from '../core/schedules.ts';
 
 type Tab = 'coordination' | 'cross' | 'responsibility' | 'scope' | 'rfis';
+
+/** The scope letter and the addendum comparison are experimental: shown only with ?labs in the URL. */
+const LABS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('labs');
 type DatasetKey = 'yavapai' | 'upload';
 
 interface Loaded {
@@ -122,7 +125,7 @@ export function App() {
   const a = result && 'analysis' in result ? result.analysis : null;
 
   const diff = useMemo(() => {
-    if (!a || !loaded?.previous) return null;
+    if (!LABS || !a || !loaded?.previous) return null;
     try {
       return diffAnalyses(analyze(loaded.previous.set), a);
     } catch {
@@ -131,7 +134,7 @@ export function App() {
   }, [a, loaded]);
 
   const letter = useMemo(
-    () => (a ? scopeLetter(trade, a.cells.filter((c) => c.claims.length > 0), a.unclear, a.coordination.findings, a.rfis, a.equipment, choices) : null),
+    () => (a && LABS ? scopeLetter(trade, a.cells.filter((c) => c.claims.length > 0), a.unclear, a.coordination.findings, a.rfis, a.equipment, choices) : null),
     [a, trade, choices],
   );
 
@@ -259,7 +262,7 @@ export function App() {
         ['coordination', `Schedules (${a.coordination.findings.length})`],
         ...(a.cross.length ? [['cross', `Three schedules (${a.cross.filter((f) => f.severity !== 'info').length})`] as [Tab, string]] : []),
         ['responsibility', `Responsibility (${disputed.length + a.unclear.length + a.undefinedParties.length + a.questions.length})`],
-        ['scope', 'Scope letter'],
+        ...(LABS ? [['scope', 'Scope letter'] as [Tab, string]] : []),
         ['rfis', `RFIs (${a.rfis.length})`],
       ]
     : [];
@@ -306,7 +309,7 @@ export function App() {
             <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} />
             Read schedules the layout rules can't with AI (Claude). Every value is checked against the PDF; uses API credits.
           </label>
-          {loaded && (
+          {loaded && LABS && (
             <label className="check">
               <input type="checkbox" checked={compareUpload} onChange={(e) => setCompareUpload(e.target.checked)} />
               This is an addendum: compare it with {loaded.project}
@@ -412,6 +415,8 @@ export function App() {
               </p>
             ))}
 
+          <TopFindings rfis={a.rfis} onShow={loaded?.read ? showBox : undefined} />
+
           {diff && loaded?.previous && <Changes diff={diff} previousLabel={loaded.previous.label} />}
 
           <div className="tabs" role="tablist" aria-label="Views">
@@ -451,7 +456,7 @@ export function App() {
                   <ResponsibilityMatrix cells={a.cells} equipment={a.equipment} selected={cellId} onSelect={setSelectedCell} />
                   <aside className="detail-panel" aria-label="Spec language">
                     {cell ? (
-                      <CellDetail cell={cell} equipment={a.equipment} onShowClaim={loaded?.read ? showClaim : undefined} />
+                      <CellDetail cell={cell} equipment={a.equipment} onShowClaim={loaded?.read ? showClaim : undefined} onShowBox={loaded?.read ? showBox : undefined} />
                     ) : (
                       <p className="muted">Select a cell to see the language it rests on.</p>
                     )}
@@ -484,7 +489,7 @@ export function App() {
         </>
       )}
 
-      {reportOpen && a && loaded && <Report a={a} project={loaded.project} diff={diff} onClose={() => setReportOpen(false)} />}
+      {reportOpen && a && loaded && <Report a={a} project={loaded.project} diff={diff} onClose={() => setReportOpen(false)} onShow={loaded.read ? (t, l, f) => { setReportOpen(false); showBox(t, l, f); } : undefined} />}
       {sheetView && <SheetViewer view={sheetView} onClose={() => setSheetView(null)} />}
 
       <footer className="footer">

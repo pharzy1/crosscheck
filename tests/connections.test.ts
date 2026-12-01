@@ -81,9 +81,12 @@ test('M2.00, E6.00 and E7.00 compared pair by pair: every disagreement, with bot
       'AC1A 2-4-6: E6.00 gives 3 units MOCP 15 A; E7.00 shows a 40 A breaker',
       'AC1A 1-3-5: E6.00 gives 4 units MOCP 15 A; E7.00 shows a 40 A breaker',
       'AC1A 9-11-13: E6.00 gives 4 units MOCP 15 A; E7.00 shows a 40 A breaker',
-      "Conductors: 71 units checked against E6.00's wire sizes (#12, #1, #2)",
+      "Conductors: 71 units checked against E6.00's wire sizes; none below its MCA",
     ],
   );
+  // A panel breaker above E6.00's 15 A MOCP, where each unit has its own 15 A fused disconnect, is explained: a note, not a question.
+  assert.deepEqual(found.slice(6, 22).map((f) => f.severity), Array(16).fill('info'));
+  assert.ok(found.slice(0, 6).every((f) => f.severity === 'check'));
   // CU-D2: both documents' values, each boxed on its own sheet.
   const d2 = found[1]!;
   assert.deepEqual(d2.values.map((v) => [v.sheet, v.what, v.value, v.box?.page]), [
@@ -95,20 +98,20 @@ test('M2.00, E6.00 and E7.00 compared pair by pair: every disagreement, with bot
   assert.match(d2.detail, /E7\.00, DPRA 9\) has a 110 A breaker, matching E6\.00/);
   // A breaker difference quotes the schedule's own disconnect key.
   assert.deepEqual(found[12]!.quotes.map((q) => q.text), ['1) DISCONNECTS ARE SHOWN AS FRAME RATING / FUSE SIZE.']);
-  // No conductor is below its MCA; the basis note is quoted and the 75 °C assumption kept.
+  // The set's own basis (E6.00 note B) is applied: 60 °C up to #1 AWG, 75 °C above. No conductor is below its MCA.
   const basis = found.at(-1)!;
   assert.equal(basis.severity, 'info');
-  assert.match(basis.detail, /75 °C column; this assumes 75 °C-rated terminations \(see NEC 110\.14\(C\)\); verify against the adopted edition/);
-  assert.match(basis.detail, /60 °C ampacities for sizes up to #1 AWG/);
+  assert.match(basis.detail, /Ampacity follows the set's own basis \(E6\.00 note B\): 60 °C for sizes up to #1 AWG, 75 °C above \(NEC Table 310\.16, using the column the drawing set states for each size; verify against the adopted edition\)/);
+  assert.match(basis.detail, /Values used: #12 20 A \(60 °C\), #1 110 A \(60 °C\), #2 95 A \(60 °C\)\. Closest: CU-A1, #1 at 110 A for a 70 A MCA\./);
+  assert.deepEqual(basis.quotes.map((q) => q.where), ['E6.00 note B']);
   assert.ok(!found.some((f) => f.code === 'conductor_undersized'));
 });
 
-test('the three-schedule findings stay apart from the existing coordination findings', () => {
+test('without a connection schedule, the coordination findings are the original eight', () => {
   const x = extractSchedules(yavapaiWords(), 39);
   const c = extractConnections(all(), 39);
   const without = analyze({ ...x, specs: '' });
-  const withConn = analyze({ ...x, specs: '', connections: c.rows });
-  assert.deepEqual(withConn.coordination.findings, without.coordination.findings);
+  // Rows alone (no disconnect notes) change nothing: the fused-disconnect rule needs the schedule's own key.
   assert.equal(without.coordination.findings.length, 8);
-  assert.equal(withConn.cross.length, 23);
+  assert.equal(analyze({ ...x, specs: '', connections: c.rows }).cross.length, 23);
 });

@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
 import type { Analysis } from '../core/analyze.ts';
 import type { AddendumDiff } from '../core/diff.ts';
-import { affectedEquipment } from '../core/rfi.ts';
+import { affectedEquipment, citedSheets, topRfis } from '../core/rfi.ts';
+import type { ShowBox } from './Quoted.tsx';
 import { STATUS_LABEL } from './Responsibility.tsx';
 
 /** One printable page for the estimator or PM: the counts, what must be fixed, the scope disputes and the RFIs to send. */
-export function Report({ a, project, diff, onClose }: { a: Analysis; project: string; diff: AddendumDiff | null; onClose: () => void }) {
+export function Report({ a, project, diff, onClose, onShow }: { a: Analysis; project: string; diff: AddendumDiff | null; onClose: () => void; onShow?: ShowBox }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus();
@@ -60,6 +61,33 @@ export function Report({ a, project, diff, onClose }: { a: Analysis; project: st
             <dd>{a.rfis.length}</dd>
           </div>
         </dl>
+
+        <section>
+          <h2>Top findings</h2>
+          <ol>
+            {topRfis(a.rfis).map((r) => (
+              <li key={r.key}>
+                <strong>
+                  {r.number}: {r.subject}
+                </strong>
+                <p>{r.stake}</p>
+                <p className="report-src">
+                  {citedSheets(r).map((c, i) => (
+                    <span key={i}>
+                      {i > 0 && ' · '}
+                      {c.sheet}, p. {c.box.page}{' '}
+                      {onShow && (
+                        <button type="button" className="btn btn-small no-print" onClick={() => onShow(c, `${r.number}: ${c.where}`, 'Cited')}>
+                          View on the drawing
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </section>
 
         {diff && (
           <section>

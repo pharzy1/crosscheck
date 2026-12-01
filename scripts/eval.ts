@@ -7,6 +7,7 @@ import { parseCsv } from '../src/core/csv.ts';
 import { findSheetText } from '../src/core/drawingNotes.ts';
 import { CONN_HEADER, extractConnections, extractSchedules, type Word } from '../src/core/pdfTables.ts';
 import { crossCheck } from '../src/core/threeDocs.ts';
+import { readSheets } from '../src/core/readSheets.ts';
 import { canonicalTag, parseMechanicalSchedule, parsePanelSchedules } from '../src/core/schedules.ts';
 
 const fixture = (f: string) => readFileSync(new URL(`../tests/fixtures/${f}`, import.meta.url), 'utf8');
@@ -52,4 +53,12 @@ console.log('  New: E6.00 Mechanical Equipment Connection Schedule (layout reade
 console.log(`  rows      ${connOk}/${connLabels.length - 1} match the hand transcription exactly (every column but KW, which is blacked out on the sheet)`);
 console.log(`  new findings, M2.00 vs E6.00 vs E7.00 (${cross.filter((f) => f.severity !== 'info').length} to verify, ${cross.filter((f) => f.severity === 'info').length} note)`);
 for (const f of cross) console.log(`    ${f.severity === 'must-fix' ? 'conflict' : f.severity === 'check' ? 'verify  ' : 'note    '} ${f.title}`);
+
+// With the connection schedule and the notes that explain it, as the app reads the set: the findings list, and the RFIs (one per issue, ranked).
+const full = analyze(readSheets(JSON.parse(fixture('yavapai-notes.words.json')) as Word[], 39).set);
+console.log('');
+console.log(`  With E6.00 and its notes (as the app reads the set): ${full.coordination.findings.length} findings`);
+for (const f of full.coordination.findings) console.log(`    ${f.severity === 'must-fix' ? 'conflict' : f.severity === 'check' ? 'verify  ' : 'note    '} ${f.title}`);
+console.log(`  RFIs: ${full.rfis.length} (one per issue, ranked)`);
+for (const r of full.rfis) console.log(`    ${r.number} [tier ${r.tier}] ${r.subject}`);
 process.exitCode = eqOk === truthEq.length && ckOk === truthCk.length && fromPdf.length === fromLabels.size && connOk === connLabels.length - 1 ? 0 : 1;

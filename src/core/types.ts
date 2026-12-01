@@ -66,7 +66,9 @@ export type FindingCode =
   | 'conductor_unknown'
   | 'shared_breaker_exceeds_mocp'
   | 'possible_match'
-  | 'no_panel_schedules';
+  | 'no_panel_schedules'
+  | 'grouped_fused'
+  | 'conductor_protection';
 
 export interface Finding {
   id: string;
@@ -77,6 +79,12 @@ export interface Finding {
   detail: string;
   /** The schedule row and the panel circuit (or spec text) the finding rests on. */
   evidence: SourceRef[];
+  /** Other tags the finding is about, e.g. the likely same unit under another tag. */
+  related?: string[];
+  /** Phrases quoted from the sheets that the finding also rests on (schedule notes, column headers). */
+  quotes?: SheetText[];
+  /** Panel circuits the finding is about ("AC1A 1-3-5"). */
+  circuits?: string[];
 }
 
 /** One equipment item with what each document says about it. */
@@ -170,6 +178,8 @@ export interface ResponsibilityCell {
   /** 'info' when the item may not apply to this project (see `why`); such cells are not drafted as RFIs. */
   severity?: 'check' | 'info';
   why?: string;
+  /** Other phrases on the sheets the cell rests on (e.g. airflow noted for a unit, and what puts it in scope). */
+  evidence?: SheetText[];
 }
 
 /** A spec sentence that names a responsibility item but couldn't be read with confidence. */

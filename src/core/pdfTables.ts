@@ -636,12 +636,15 @@ export interface ConnectionReading {
   /** Keyed "conn:TAG". */
   provenance: Record<string, Provenance>;
   tables: { title: string; sheet: string; page: number; rows: number }[];
+  /** Column headers as printed, with their boxes ("WIRE SIZE", "DISC/FUSE/POLES"), for findings that rest on what a column means. */
+  headers: Record<string, { text: string; box: Box; sheet: string }>;
 }
 
 export function extractConnections(words: Word[], pageCount = lastPage(words)): ConnectionReading {
   const rows: string[][] = [CONN_HEADER];
   const provenance: Record<string, Provenance> = {};
   const tables: ConnectionReading['tables'] = [];
+  const headers: ConnectionReading['headers'] = {};
   for (let page = 1; page <= pageCount; page++) {
     const pageWords = words.filter((w) => w.page === page);
     if (pageWords.length < 5) continue;
@@ -661,6 +664,11 @@ export function extractConnections(words: Word[], pageCount = lastPage(words)): 
       const body = rowsUnder({ ...hd, columns }, pageLines, (w) => /^[A-Z]{1,5}-[A-Z0-9]{1,3}(?:-[A-Z0-9]{1,3})?$/.test(w.text), lh, Infinity);
       if (body.length === 0) continue;
       const fitted = fitToRows(columns, body.map((r) => r.filter((w) => cx(w) < columns.at(-1)!.hi)));
+      for (const [key, name] of Object.entries(CONN_FIELD)) {
+        const col = fitted.find((c) => c.key === key);
+        const hw = col ? pageLines.filter((l) => l.top >= hd.line.top - lh * 0.5 && l.bottom <= hd.headerBottom + 0.5).flatMap((l) => l.words.filter((w) => cx(w) >= col.lo && cx(w) < col.hi)) : [];
+        if (hw.length && !headers[name]) headers[name] = { text: hw.sort((a, b) => a.top - b.top || a.x0 - b.x0).map((w) => w.text).join(' '), box: union(hw), sheet };
+      }
       let count = 0;
       for (const row of body) {
         const get = (k: string) => valueWords(row, fitted.find((c) => c.key === k));
@@ -677,7 +685,7 @@ export function extractConnections(words: Word[], pageCount = lastPage(words)): 
       if (count) tables.push({ title: titleCaseWords(title.map((w) => w.text).join(' ').replace(/(SCHEDULE)\b.*$/i, '$1')), sheet, page, rows: count });
     }
   }
-  return { rows, provenance, tables };
+  return { rows, provenance, tables, headers };
 }
 
 /** A unit's scheduled supply airflow, with the box of the value and of its column header. */

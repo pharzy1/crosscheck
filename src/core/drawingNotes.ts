@@ -249,6 +249,16 @@ export interface NotesReading {
   questions: NoteQuestion[];
   /** Where the sheets define "provide", if they do. */
   provide: SheetText | null;
+  /** Airflow stated in notes rather than schedules ("HX-1 MAINTAINS 8000 CFM"), with what on the sheets shows the unit in scope. */
+  notedAirflow: NotedAirflow[];
+}
+
+export interface NotedAirflow {
+  tag: string;
+  cfm: number;
+  quote: SheetText;
+  /** Phrases that put the unit in this project's work: notes with work on it, plan tags. Empty when nothing does. */
+  scope: SheetText[];
 }
 
 export function readDrawingNotes(words: Word[], pageCount: number): NotesReading {
@@ -404,7 +414,37 @@ export function readDrawingNotes(words: Word[], pageCount: number): NotesReading
       undefinedParties.push({ name, quote: quote(s, m.indices![0]![0], m.indices![0]![1], 'party'), sheet: s.sheet, sentence: s.text, items: noteItems, ...(support.length ? { support } : {}) });
     }
   }
-  return { claims, undefinedParties, questions: noteQuestions(sentences, claims), provide: provideDefinition(sentences) };
+  return { claims, undefinedParties, questions: noteQuestions(sentences, claims), provide: provideDefinition(sentences), notedAirflow: notedAirflow(sentences) };
+}
+
+const WORK = /\b(PROVIDE|REPLACE|REPLACEMENT|REMOVE|NEW)\b/;
+
+/** A sentence quoted from its first note label or work verb, dropping headings run into it ("FLAG NOTES 1. PROVIDE …"). */
+function fromWork(s: Sentence): SheetText {
+  const m = /(?:\b\d{1,2}\.\s*)?\b(PROVIDE|REPLACE|REMOVE|PREPARE|EXISTING|VERIFY|INTERCEPT)\b/d.exec(s.text);
+  return m?.indices ? located(s, quote(s, m.indices[0]![0], s.text.length, 'sentence')) : sentenceText(s);
+}
+
+/** Airflow a note states for a tagged unit, and whatever on the sheets shows that unit is part of this project's work. */
+function notedAirflow(sentences: Sentence[]): NotedAirflow[] {
+  const out: NotedAirflow[] = [];
+  for (const s of sentences) {
+    const m = /\(([A-Z]{1,4}-\d+)\)[^.]*?\b(\d[\d,]*)\s*CFM\b/.exec(s.text);
+    if (!m) continue;
+    const tag = m[1]!;
+    const scope: SheetText[] = [];
+    // Work in the same note ("PROVIDE WITH ABB ACH580 VFD."), and in other notes that name the unit ("REMOVE SUPPLY FAN AND MOTOR STATER").
+    const named = sentences.filter((x) => x !== s && new RegExp(String.raw`\(${tag}\)`).test(x.text));
+    for (const x of sentences.filter((y) => y !== s && (y.noteId === s.noteId || named.some((n) => n.noteId === y.noteId)) && WORK.test(y.text))) scope.push(fromWork(x));
+    for (const n of named) if (!scope.some((q) => q.text === n.text)) scope.unshift(fromWork(n));
+    // The unit tagged on a plan: "(E)HX-1".
+    for (const x of sentences) {
+      const t = new RegExp(String.raw`(?:^|\s)(\(E\)${tag}\b.*)$`, 'd').exec(x.text);
+      if (t?.indices && x.text.length < 40) scope.push({ ...located(x, quote(x, t.indices[1]![0], t.indices[1]![1], 'item')), where: `${x.sheet} plan tag` });
+    }
+    out.push({ tag, cfm: Number(m[2]!.replace(/,/g, '')), quote: located(s, quote(s, s.text.indexOf('VERIFY') >= 0 ? s.text.indexOf('VERIFY') : 0, s.text.length, 'sentence')), scope });
+  }
+  return out;
 }
 
 const located = (s: Sentence, q: Omit<SheetQuote, 'label'>, where = `${s.sheet}${s.note ? ` note ${s.note}` : ''}`): SheetText => ({ text: q.text, box: q.box, sheet: s.sheet, where });
@@ -505,9 +545,11 @@ export interface Applicability {
   note: SheetText;
   scheduled: Airflow[];
   meeting: Airflow[];
+  /** Units whose airflow a note (not a schedule) states at or above the threshold. */
+  noted: NotedAirflow[];
 }
 
-export function smokeDetectorApplicability(claims: ResponsibilityClaim[], airflow: Airflow[]): Applicability | null {
+export function smokeDetectorApplicability(claims: ResponsibilityClaim[], airflow: Airflow[], noted: NotedAirflow[] = []): Applicability | null {
   for (const c of claims.filter((x) => x.item === 'Duct smoke detectors' && x.at)) {
     const m = /\bSUPPLYING\s+([\d,]+)\s+CFM\s+OR\s+MORE\b/.exec(c.source.text);
     if (!m) continue;
@@ -518,6 +560,7 @@ export function smokeDetectorApplicability(claims: ResponsibilityClaim[], airflo
       note: { text: sentence.text, box: sentence.box, sheet: c.at!.sheet, where: `${c.at!.sheet}${/note (\S+)/.exec(c.source.location)?.[0] ? ` ${/note (\S+)/.exec(c.source.location)![0]}` : ''}`, doc: c.at!.doc },
       scheduled: airflow,
       meeting: airflow.filter((a) => a.cfm >= threshold),
+      noted: noted.filter((n) => n.cfm >= threshold),
     };
   }
   return null;
@@ -525,12 +568,26 @@ export function smokeDetectorApplicability(claims: ResponsibilityClaim[], airflo
 
 /** Why an applicability check downgrades the smoke detector cells, or null when it doesn't. */
 export function applicabilityNote(a: Applicability | null): string | null {
-  if (!a || a.meeting.length > 0) return null;
+  if (!a || a.meeting.length > 0 || a.noted.some((n) => n.scope.length > 0)) return null;
   const counts = [...new Map(a.scheduled.map((x) => [x.cfm, a.scheduled.filter((y) => y.cfm === x.cfm).length])).entries()].sort((p, q) => p[0] - q[0]);
   const sheets = [...new Set(a.scheduled.map((x) => x.sheet))].join(', ');
   return a.scheduled.length === 0
     ? `${a.note.where} requires them only for units supplying ${a.threshold.toLocaleString('en-US')} CFM or more, and no equipment schedule gives a supply airflow, so whether any unit qualifies is unknown.`
-    : `${a.note.where} requires them only for HVAC units supplying ${a.threshold.toLocaleString('en-US')} CFM or more. The scheduled supply airflows (${sheets}) are ${counts.map(([cfm, n]) => `${cfm} CFM (${n} unit${n === 1 ? '' : 's'})`).join(' and ')}; none reaches ${a.threshold.toLocaleString('en-US')}. Units with no scheduled airflow are not judged. Downgraded to a note: the detectors may not be required.`;
+    : `${a.note.where} requires them only for HVAC units supplying ${a.threshold.toLocaleString('en-US')} CFM or more. The scheduled supply airflows (${sheets}) are ${counts.map(([cfm, n]) => `${cfm} CFM (${n} unit${n === 1 ? '' : 's'})`).join(' and ')}; none reaches ${a.threshold.toLocaleString('en-US')}.${
+        a.noted.length ? ` ${a.noted.map((n) => `${n.quote.where} notes ${n.tag} at ${n.cfm} CFM, but nothing on the sheets shows ${n.tag} in this project's work`).join('; ')}.` : ' Units with no scheduled airflow are not judged.'
+      } Downgraded to a note: the detectors may not be required.`;
+}
+
+/** When a note puts a unit in scope at or above the threshold: what to add to the finding, with the quotes. */
+export function applicabilityEvidence(a: Applicability | null): { text: string; quotes: SheetText[] } | null {
+  const hits = a?.noted.filter((n) => n.scope.length > 0) ?? [];
+  if (!a || hits.length === 0) return null;
+  return {
+    text: hits
+      .map((n) => `The ${a.threshold.toLocaleString('en-US')} CFM note may apply to ${n.tag}: ${n.quote.where} says "${n.quote.text}", and the sheets show ${n.tag} in this project's work (${[...new Set(n.scope.map((q) => q.where))].join('; ')}). No schedule gives ${n.tag}'s airflow.`)
+      .join(' '),
+    quotes: [a.note, ...hits.flatMap((n) => [n.quote, ...n.scope])],
+  };
 }
 
 const who = (c: ResponsibilityClaim) => (c.party === 'others' ? (c.partyLabel ?? 'others') : `Division ${c.party}${c.partyLabel && !/^[A-Z]{1,2}\d/.test(c.partyLabel) && !/^DIVISION/i.test(c.partyLabel) ? ` (${c.partyLabel.toLowerCase()})` : ''}`);
@@ -548,6 +605,7 @@ const where = (c: ResponsibilityClaim) => `${c.source.document}, ${c.source.loca
 export function noteMatrix(claims: ResponsibilityClaim[], facts: { provide?: SheetText | null; applicability?: Applicability | null } = {}): ResponsibilityCell[] {
   const cells: ResponsibilityCell[] = [];
   const downgrade = applicabilityNote(facts.applicability ?? null);
+  const applies = applicabilityEvidence(facts.applicability ?? null);
   for (const { item, roles } of NOTE_ITEMS) {
     const mine = claims.filter((c) => c.item === item);
     if (mine.length === 0) continue;
@@ -581,6 +639,7 @@ export function noteMatrix(claims: ResponsibilityClaim[], facts: { provide?: She
             facts.provide ? `The set defines "provide" (${facts.provide.where}): "${facts.provide.text}"` : `'provide' is not defined on the sheets, so it is unclear whether it includes ${role === 'install' ? 'installation' : role === 'wire' ? 'wiring' : 'furnishing'}.`
           } Confirm which trade carries it, so it is priced once.`,
           ...(downgrade && item === 'Duct smoke detectors' ? { severity: 'info' as const, why: downgrade } : {}),
+          ...(applies && item === 'Duct smoke detectors' ? { why: applies.text, evidence: applies.quotes } : {}),
         });
       } else if (parties.length > 1) {
         cells.push({

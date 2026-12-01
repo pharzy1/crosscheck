@@ -12,6 +12,8 @@ const FIELDS: Record<FindingCode, RegExp> = {
   conductor_undersized: /^(mca|wire)$/i,
   conductor_unknown: /^wire$/i,
   shared_breaker_exceeds_mocp: /^(mocp|breaker.*|description)$/i,
+  grouped_fused: /^(mocp|breaker.*|description)$/i,
+  conductor_protection: /^(breaker.*|wire)$/i,
   possible_match: /^(tag|description)$/i,
   no_panel_schedules: /^$/,
 };

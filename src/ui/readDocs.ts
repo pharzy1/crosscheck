@@ -1,9 +1,10 @@
 import type { BidSet } from '../core/analyze.ts';
 import { InputFormatError, parseCsv } from '../core/csv.ts';
-import { findSheetText, readDrawingNotes } from '../core/drawingNotes.ts';
+import type { NotedAirflow } from '../core/drawingNotes.ts';
+import { readSheets } from '../core/readSheets.ts';
 import type { NoteQuestion, ResponsibilityClaim, SheetText, UndefinedParty } from '../core/types.ts';
 import { pagePrompt, pageWordList, schedulePages, verifyReading, type PageReading, type Rejected } from '../core/aiTables.ts';
-import { CONN_HEADER, extractAirflow, extractConnections, extractSchedules, MECH_HEADER, PANEL_HEADER, specTextFrom, type Airflow, type FoundTable, type Provenance, type Word } from '../core/pdfTables.ts';
+import { CONN_HEADER, MECH_HEADER, PANEL_HEADER, specTextFrom, type Airflow, type FoundTable, type Provenance, type Word } from '../core/pdfTables.ts';
 import { parseMechanicalSchedule, parsePanelSchedules } from '../core/schedules.ts';
 import { readXlsxRows } from '../core/xlsx.ts';
 import { openPdf, pdfWords, type PdfDoc } from './pdf.ts';
@@ -85,31 +86,36 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
   let provideDefinition: SheetText | null = null;
   const airflow: Airflow[] = [];
   const connections: string[][] = [];
-  const connectionNotes: { disconnects: SheetText[]; conductors: SheetText[] } = { disconnects: [], conductors: [] };
+  const connectionNotes: { disconnects: SheetText[]; conductors: SheetText[]; wireHeader?: SheetText; circuitMarks: Record<string, SheetText[]>; reuse: SheetText[] } = { disconnects: [], conductors: [], circuitMarks: {}, reuse: [] };
+  const notedAirflow: NotedAirflow[] = [];
   const atDoc = (t: SheetText, doc: number): SheetText => ({ ...t, doc });
 
   for (const f of drawings) {
     if (isPdf(f)) {
       const doc = await openPdf(f.data);
       const words = await pdfWords(doc);
-      const x = extractSchedules(words, doc.numPages);
+      // Schedules, drawing notes, airflow and the connection schedule, read the same way the tests read them.
+      const read = readSheets(words, doc.numPages);
+      const x = read.schedules;
+      const sheets = read.set;
       const index = pdfs.push({ name: f.name, doc }) - 1;
-      // Responsibility language on the sheets themselves: general notes, sheet specifications, schedule remarks.
-      const onSheets = readDrawingNotes(words, doc.numPages);
-      noteClaims.push(...onSheets.claims.map((c) => ({ ...c, at: c.at ? { ...c.at, doc: index } : undefined })));
-      undefinedParties.push(...onSheets.undefinedParties.map((u) => ({ ...u, support: u.support?.map((x) => atDoc(x, index)) })));
-      noteQuestions.push(...onSheets.questions.map((q) => ({ ...q, quotes: q.quotes.map((x) => atDoc(x, index)) })));
-      provideDefinition ??= onSheets.provide ? atDoc(onSheets.provide, index) : null;
-      airflow.push(...extractAirflow(words, doc.numPages));
-      // The electrical connection schedule, and its own notes on disconnects and conductor sizing.
-      const conn = extractConnections(words, doc.numPages);
-      connections.push(...conn.rows.slice(1));
-      for (const [k, p] of Object.entries(conn.provenance)) provenance[k] = { ...p, doc: index };
-      const connPages = conn.tables.map((t) => t.page);
-      if (connPages.length) {
-        connectionNotes.disconnects.push(...findSheetText(words, connPages, /\d\)\s*DISCONNECTS\s+ARE\s+SHOWN\s+AS\s+FRAME\s+RATING\s*\/\s*FUSE\s+SIZE\./).map((x) => atDoc(x, index)));
-        connectionNotes.conductors.push(...findSheetText(words, connPages, /[A-Z]\.\s*CONDUCTOR\s+SIZES\s+BASED\s+ON[^]*$/).map((x) => atDoc(x, index)));
+      noteClaims.push(...(sheets.noteClaims ?? []).map((c) => ({ ...c, at: c.at ? { ...c.at, doc: index } : undefined })));
+      undefinedParties.push(...(sheets.undefinedParties ?? []).map((u) => ({ ...u, support: u.support?.map((q) => atDoc(q, index)) })));
+      noteQuestions.push(...(sheets.noteQuestions ?? []).map((q) => ({ ...q, quotes: q.quotes.map((t) => atDoc(t, index)) })));
+      provideDefinition ??= sheets.provideDefinition ? atDoc(sheets.provideDefinition, index) : null;
+      notedAirflow.push(...(sheets.notedAirflow ?? []).map((n) => ({ ...n, quote: atDoc(n.quote, index), scope: n.scope.map((t) => atDoc(t, index)) })));
+      airflow.push(...(sheets.airflow ?? []));
+      connections.push(...(sheets.connections ?? []).slice(1));
+      for (const [k, p] of Object.entries(sheets.provenance ?? {})) if (k.startsWith('conn:')) provenance[k] = { ...p, doc: index };
+      const cn = sheets.connectionNotes;
+      if (cn) {
+        connectionNotes.disconnects.push(...(cn.disconnects ?? []).map((t) => atDoc(t, index)));
+        connectionNotes.conductors.push(...(cn.conductors ?? []).map((t) => atDoc(t, index)));
+        if (cn.wireHeader) connectionNotes.wireHeader ??= atDoc(cn.wireHeader, index);
+        connectionNotes.reuse.push(...(cn.reuse ?? []).map((t) => atDoc(t, index)));
+        for (const [k, v] of Object.entries(cn.circuitMarks ?? {})) connectionNotes.circuitMarks[k] = v.map((t) => atDoc(t, index));
       }
+      const conn = { tables: read.connectionTables };
       tables.push(...conn.tables.map((t) => ({ ...t, kind: 'connection' as const, docName: f.name })));
       mechanical.push(...x.mechanical.slice(1));
       panels.push(...x.panels.slice(1));
@@ -171,6 +177,7 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
       noteQuestions,
       provideDefinition,
       airflow,
+      notedAirflow,
       ...(connections.length ? { connections: [CONN_HEADER, ...connections], connectionNotes } : {}),
       provenance,
     },

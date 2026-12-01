@@ -1,6 +1,6 @@
 import { canonicalTag } from './schedules.ts';
 import type { CrossFinding } from './threeDocs.ts';
-import type { Equipment, Finding, NoteQuestion, ResponsibilityCell, ResponsibilityStatus, UndefinedParty, UnclearSentence } from './types.ts';
+import type { Equipment, Finding, NoteQuestion, ResponsibilityCell, ResponsibilityStatus, SheetText, UndefinedParty, UnclearSentence } from './types.ts';
 
 export const findingKey = (f: Pick<Finding, 'tag' | 'code'>) => `finding:${canonicalTag(f.tag)}:${f.code}`;
 export const scopeKey = (item: string, status: ResponsibilityStatus) => `scope:${item}:${status}`;
@@ -23,13 +23,25 @@ export interface Rfi {
   proposal: string;
   /** What the bidder should do while waiting for an answer. */
   bidNote: string;
+  /** 1: changes what is bought or priced; 2: responsibility; 3: bookkeeping. */
+  tier: Tier;
+  /** What is at stake for the bidder, in plain words. */
+  stake: string;
+  /** Unit tags the RFI is about, when it is about units. */
+  tags?: string[];
+  /** Panel circuits it is about ("AC1A 1-3-5"). */
+  circuits?: string[];
+  /** Phrases and values on the sheets the RFI rests on, with boxes. More are added from row boxes when the set was read from PDFs. */
+  cites: SheetText[];
 }
 
 function refs(sources: { document: string; location: string }[]): string[] {
   return [...new Set(sources.map((s) => `${s.document}, ${s.location}`))];
 }
 
-function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
+type Base = Pick<Rfi, 'key' | 'subject' | 'references' | 'question' | 'proposal' | 'bidNote'>;
+
+function findingRfi(f: Finding): Base | null {
   const references = refs(f.evidence);
   const key = findingKey(f);
   switch (f.code) {
@@ -97,6 +109,15 @@ function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
         proposal: `Provide the manufacturer's grouping allowance, reduce the breaker, or add individual overcurrent protection at each unit.`,
         bidNote: `Carry the circuit as drawn and qualify individual protection as an add if required.`,
       };
+    case 'conductor_protection':
+      return {
+        key,
+        subject: `${f.title}`,
+        references,
+        question: `${f.detail} Please confirm the branch-circuit conductor size on each of these circuits and how it is protected.`,
+        proposal: `State the branch-circuit conductor size for each shared circuit, or reduce the breakers.`,
+        bidNote: `Qualify the bid: existing branch conductors on reused breakers are assumed adequate unless the answer says otherwise.`,
+      };
     case 'possible_match':
       return {
         key,
@@ -116,7 +137,7 @@ function joinRoles(roles: string[]): string {
 }
 
 /** One RFI for each item and kind of disagreement, covering every role it affects. */
-function cellRfi(cells: ResponsibilityCell[], equipment: Equipment[]): Omit<Rfi, 'number'> {
+function cellRfi(cells: ResponsibilityCell[], equipment: Equipment[]): Base {
   const cell = cells[0]!;
   const roles = joinRoles(cells.map((c) => c.role));
   const affected = affectedEquipment(cell.item, equipment);
@@ -148,7 +169,7 @@ function cellRfi(cells: ResponsibilityCell[], equipment: Equipment[]): Omit<Rfi,
 }
 
 /** A sentence that names an item but no division: ask, citing what the other sections say. */
-function unclearRfi(u: UnclearSentence, cells: ResponsibilityCell[]): Omit<Rfi, 'number'> {
+function unclearRfi(u: UnclearSentence, cells: ResponsibilityCell[]): Base {
   const others = cells.filter((c) => c.item === u.item);
   const byWho = new Map<string, string[]>();
   for (const x of others.flatMap((c) => c.claims)) {
@@ -166,7 +187,61 @@ function unclearRfi(u: UnclearSentence, cells: ResponsibilityCell[]): Omit<Rfi, 
   };
 }
 
-/** One pre-bid RFI per actionable finding, responsibility disagreement and unclear sentence, numbered in order. */
+/** Where an RFI sits in the list: 1 changes what is bought or priced, 2 responsibility, 3 bookkeeping. */
+export type Tier = 1 | 2 | 3;
+
+interface Draft extends Omit<Rfi, 'number' | 'stake'> {
+  /** Identity tags: drafts about the same unit (or the same unit under two tags) are one issue. */
+  link: string[];
+  /** Order within the tier: lower comes first. */
+  rank: number;
+  /** What it means for the bidder, in plain words. */
+  stakeKind: keyof typeof STAKE;
+}
+
+const STAKE = {
+  equipment: 'The mechanical and electrical sheets describe the equipment differently, so the breaker, wire or unit you price may not be what gets installed.',
+  twoTags: 'One unit appears under two tags, so a circuit could be priced twice or missed.',
+  missing: 'A unit may have no circuit priced, or a circuit may be priced for a unit that is not there.',
+  untagged: "The unit's feed is not tagged, so whether its circuit and wiring are in your scope is unclear.",
+  protection: 'If the existing wiring on these reused breakers is smaller than the breakers protect, wire or breakers may need replacing, and nobody has priced that.',
+  ambiguous: 'Both trades may price the same work, or each may assume the other did.',
+  gap: 'Nobody may price this work.',
+  party: 'Work for a trade with no defined scope can fall on whoever is nearest, unpriced.',
+  notAssigned: 'Nobody may carry the cost.',
+  confirm: 'If it is not in the electrical scope as written, nobody may have priced it.',
+  bookkeeping: 'Bookkeeping: the field and the commissioning agent need one tag per unit.',
+} as const;
+
+/** Within tier 1: equipment data first, then missing or mislabelled circuits, then protection questions. */
+const FINDING_RANK: Partial<Record<Finding['code'], [number, keyof typeof STAKE]>> = {
+  breaker_exceeds_mocp: [0, 'equipment'],
+  voltage_mismatch: [0, 'equipment'],
+  phase_mismatch: [0, 'equipment'],
+  conductor_undersized: [1, 'equipment'],
+  unfed_equipment: [2, 'missing'],
+  orphan_circuit: [2, 'missing'],
+  possible_match: [3, 'untagged'],
+  breaker_below_mca: [4, 'equipment'],
+  shared_breaker_exceeds_mocp: [5, 'protection'],
+  conductor_protection: [5, 'protection'],
+};
+const CROSS_RANK: Record<CrossFinding['code'], [number, keyof typeof STAKE]> = {
+  mechanical_vs_connection: [0, 'equipment'],
+  connection_vs_panel: [1, 'equipment'],
+  conductor_undersized: [1, 'equipment'],
+  not_on_schedule: [2, 'missing'],
+  circuit_mismatch: [2, 'missing'],
+  conductor_basis: [9, 'equipment'],
+};
+const IDENTITY: Finding['code'][] = ['breaker_exceeds_mocp', 'voltage_mismatch', 'phase_mismatch', 'conductor_undersized', 'unfed_equipment', 'orphan_circuit', 'possible_match', 'breaker_below_mca', 'tag_variant'];
+
+/**
+ * Pre-bid RFIs: one per underlying issue, ranked. Findings that describe the
+ * same unit across M, E and panel sheets (or one unit under two tags) become
+ * one RFI carrying all the evidence. Order: what changes what is bought or
+ * priced, then responsibility, then bookkeeping.
+ */
 export function draftRfis(
   findings: Finding[],
   cells: ResponsibilityCell[],
@@ -183,40 +258,146 @@ export function draftRfis(
     const key = `${c.item}\u0000${c.status}`;
     disputed.set(key, [...(disputed.get(key) ?? []), c]);
   }
-  const drafts = [
-    ...[...disputed.values()].map((group) => cellRfi(group, equipment)),
-    ...unclear.map((u) => unclearRfi(u, cells)),
-    ...undefinedParties.map((u) => ({
+  const drafts: Draft[] = [];
+  for (const group of disputed.values()) {
+    const d = cellRfi(group, equipment);
+    const ev = group.flatMap((c) => c.evidence ?? []);
+    const claimQuotes = group.flatMap((c) => c.claims.flatMap((x) => (x.at ? [{ ...x.at.quotes.find((q) => q.label === 'sentence')!, sheet: x.at.sheet, where: `${x.at.sheet}${/note (\S+)/.exec(x.source.location) ? ` note ${/note (\S+)/.exec(x.source.location)![1]}` : ''}`, doc: x.at.doc }] : [])));
+    drafts.push({
+      ...d,
+      question: ev.length ? `${d.question} ${group.find((c) => c.why)?.why ?? ''} ${ev.map((x) => `${x.where}: “${x.text}”`).join(' ')}` : d.question,
+      references: [...new Set([...d.references, ...ev.map((x) => `Sheet ${x.where}, p. ${x.box.page}`)])],
+      cites: [...claimQuotes, ...ev],
+      tier: 2,
+      link: [],
+      rank: 0,
+      stakeKind: group[0]!.status === 'gap' ? 'gap' : 'ambiguous',
+    });
+  }
+  for (const u of unclear) drafts.push({ ...unclearRfi(u, cells), cites: [], tier: 2, link: [], rank: 1, stakeKind: 'gap' });
+  for (const u of undefinedParties) {
+    drafts.push({
       key: `party:${u.name}`,
       subject: `${u.name.toLowerCase().replace(/^./, (c) => c.toUpperCase())}: named, scope not defined (candidate RFI)`,
-      references: [`Sheet ${u.sheet}, p. ${u.quote.box.page}`],
+      references: [`Sheet ${u.sheet}, p. ${u.quote.box.page}`, ...(u.support ?? []).map((x) => `Sheet ${x.where}, p. ${x.box.page}`)],
       question: `Sheet ${u.sheet} says: “${u.sentence}” No other note or schedule in the set says what the ${u.name.toLowerCase()} furnishes, installs or wires${u.items.length ? `, including ${u.items.join(', ').toLowerCase()}` : ''}.${(u.support ?? []).map((x) => ` The ${x.where} shows “${x.text}”.`).join('')} Please confirm the ${u.name.toLowerCase()}'s scope and whether it is part of this contract.`,
       proposal: `Define the ${u.name.toLowerCase()}'s scope, or state that it is by others under a separate contract.`,
       bidNote: `Exclude work by the ${u.name.toLowerCase()} in writing unless the answer puts it in your scope.`,
-    })),
-    ...questions
-      .filter((q) => q.severity !== 'info')
-      .map((q) => ({
-        key: q.key,
-        subject: q.subject,
-        references: [...new Set(q.quotes.map((x) => `Sheet ${x.where}, p. ${x.box.page}`))],
-        question: `${q.detail} ${q.quotes.map((x) => `${x.where}: “${x.text}”`).join(' ')}`,
-        proposal: q.kind === 'confirm' ? 'State in a note whether it is included, and which trade carries it.' : 'Name the party that engages and pays for it.',
-        bidNote: q.kind === 'confirm' ? 'Qualify your bid on whether it is included.' : 'Exclude it in writing unless the answer puts it in your scope.',
-      })),
-    ...findings.filter((f) => f.severity !== 'info').map(findingRfi),
-    ...cross
-      .filter((f) => f.severity !== 'info')
-      .map((f) => ({
-        key: `cross:${f.code}:${f.tags.join(',') || f.id}`,
-        subject: `${f.title} (candidate RFI)`,
-        references: [...new Set(f.values.map((v) => `Sheet ${v.sheet}${v.box ? `, p. ${v.box.page}` : ''}`))],
-        question: `${f.detail}${f.quotes.map((x) => ` ${x.where}: “${x.text}”`).join('')}`,
-        proposal: 'Revise the documents so they agree.',
-        bidNote: 'Price per the panel schedule and qualify the difference.',
-      })),
-  ].filter((r): r is Omit<Rfi, 'number'> => r !== null);
-  return drafts.map((r, i) => ({ number: `RFI-${String(i + 1).padStart(3, '0')}`, ...r }));
+      cites: [{ text: u.quote.text, box: u.quote.box, sheet: u.sheet, where: u.sheet }, ...(u.support ?? [])],
+      tier: 2,
+      link: [],
+      rank: 2,
+      stakeKind: 'party',
+    });
+  }
+  for (const q of questions.filter((x) => x.severity !== 'info')) {
+    drafts.push({
+      key: q.key,
+      subject: q.subject,
+      references: [...new Set(q.quotes.map((x) => `Sheet ${x.where}, p. ${x.box.page}`))],
+      question: `${q.detail} ${q.quotes.map((x) => `${x.where}: “${x.text}”`).join(' ')}`,
+      proposal: q.kind === 'confirm' ? 'State in a note whether it is included, and which trade carries it.' : 'Name the party that engages and pays for it.',
+      bidNote: q.kind === 'confirm' ? 'Qualify your bid on whether it is included.' : 'Exclude it in writing unless the answer puts it in your scope.',
+      cites: q.quotes,
+      tier: 2,
+      link: [],
+      rank: 3,
+      stakeKind: q.kind === 'confirm' ? 'confirm' : 'notAssigned',
+    });
+  }
+  for (const f of findings) {
+    if (f.severity === 'info' && f.code !== 'tag_variant') continue;
+    const d = f.code === 'tag_variant'
+      ? { key: findingKey(f), subject: `${f.tag}: tag written differently on the panel schedule`, references: refs(f.evidence), question: `${f.title}. ${f.detail} Please confirm the tag and correct the schedule.`, proposal: 'Use one tag on every schedule.', bidNote: 'No price effect.' }
+      : findingRfi(f);
+    if (!d) continue;
+    const [rank, stakeKind] = f.code === 'tag_variant' ? [0, 'bookkeeping' as const] : (FINDING_RANK[f.code] ?? [6, 'equipment' as const]);
+    drafts.push({
+      ...d,
+      cites: f.quotes ?? [],
+      tags: IDENTITY.includes(f.code) ? [f.tag, ...(f.related ?? [])] : [],
+      circuits: f.circuits,
+      tier: f.code === 'tag_variant' ? 3 : 1,
+      link: IDENTITY.includes(f.code) ? [f.tag, ...(f.related ?? [])] : [],
+      rank: rank + (f.severity === 'must-fix' ? 0 : 0.5),
+      stakeKind,
+    });
+  }
+  for (const f of cross.filter((x) => x.severity !== 'info')) {
+    const [rank, stakeKind] = CROSS_RANK[f.code];
+    drafts.push({
+      key: `cross:${f.code}:${f.tags.join(',') || f.id}`,
+      subject: `${f.title} (candidate RFI)`,
+      references: [...new Set(f.values.map((v) => `Sheet ${v.sheet}${v.box ? `, p. ${v.box.page}` : ''}`))],
+      question: `${f.detail}${f.quotes.map((x) => ` ${x.where}: “${x.text}”`).join('')}`,
+      proposal: 'Revise the documents so they agree.',
+      bidNote: 'Price per the panel schedule and qualify the difference.',
+      cites: [...f.values.filter((v) => v.box).map((v) => ({ text: `${v.what} ${v.value}`, box: v.box!, sheet: v.sheet, where: `${v.sheet} ${v.what}`, doc: v.doc })), ...f.quotes],
+      tags: f.tags,
+      tier: 1,
+      link: f.tags,
+      rank: rank + 0.5,
+      stakeKind,
+    });
+  }
+
+  // One issue, one RFI: join drafts that share an identity tag.
+  const parent = drafts.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  const owner = new Map<string, number>();
+  drafts.forEach((d, i) => {
+    for (const t of d.link) {
+      const k = canonicalTag(t);
+      const j = owner.get(k);
+      if (j === undefined) owner.set(k, i);
+      else parent[find(i)] = find(j);
+    }
+  });
+  const groups = new Map<number, Draft[]>();
+  drafts.forEach((d, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), d]));
+  const merged = [...groups.values()].map((g): Draft => {
+    if (g.length === 1) return g[0]!;
+    g.sort((a, b) => a.rank - b.rank);
+    const head = g[0]!;
+    const tags = [...new Set(g.flatMap((d) => d.link.map(canonicalTag)))];
+    const twoTags = tags.length > 1 && g.some((d) => /no power shown|not on the mechanical|not on E|labels without/.test(d.subject));
+    const sheets = [...new Set(g.flatMap((d) => d.references.flatMap((r) => r.match(/\b[A-Z]{1,2}\d\.\d{2}\b/g) ?? [])))];
+    // Name the issue after the coordination finding when there is one; the cross-check findings add evidence.
+    const named = g.find((d) => !d.key.startsWith('cross:')) ?? head;
+    return {
+      key: `issue:${tags.join('+')}`,
+      subject: `${tags.join(' / ')}: ${twoTags ? `likely one unit under ${tags.length} tags` : named.subject.replace(/^[^:]+:\s*/, '').replace(/ \(candidate RFI\)$/, '')} (${g.length} findings across ${sheets.join(', ')})`,
+      references: [...new Set(g.flatMap((d) => d.references))],
+      question: `One issue, seen ${g.length} ways:\n${g.map((d) => `- ${d.question}`).join('\n')}`,
+      proposal: head.proposal,
+      bidNote: head.bidNote,
+      cites: g.flatMap((d) => d.cites),
+      tags,
+      circuits: [...new Set(g.flatMap((d) => d.circuits ?? []))],
+      tier: Math.min(...g.map((d) => d.tier)) as Tier,
+      link: tags,
+      rank: Math.min(...g.map((d) => d.rank)) - (g.length > 1 ? 0.01 * g.length : 0),
+      stakeKind: twoTags ? 'twoTags' : named.stakeKind,
+    };
+  });
+  merged.sort((a, b) => a.tier - b.tier || a.rank - b.rank);
+  return merged.map((d, i) => {
+    const r: Rfi = { key: d.key, subject: d.subject, references: d.references, question: d.question, proposal: d.proposal, bidNote: d.bidNote, tier: d.tier, stake: STAKE[d.stakeKind], cites: d.cites, number: `RFI-${String(i + 1).padStart(3, '0')}` };
+    if (d.tags?.length) r.tags = d.tags;
+    if (d.circuits?.length) r.circuits = d.circuits;
+    return r;
+  });
+}
+
+/** The highest-ranked RFIs: what changes what is bought or priced first, then responsibility. Bookkeeping never leads. */
+export function topRfis(rfis: Rfi[]): Rfi[] {
+  return rfis.filter((r) => r.tier < 3).slice(0, 5);
+}
+
+/** One place on each document an RFI cites: the first box per sheet. */
+export function citedSheets(r: Rfi): SheetText[] {
+  const seen = new Set<string>();
+  return r.cites.filter((c) => !seen.has(c.sheet) && seen.add(c.sheet));
 }
 
 export function rfiText(r: Rfi, project: string): string {

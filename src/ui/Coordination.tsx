@@ -92,6 +92,8 @@ const FOCUS: Record<FindingCode, { equipment: string[]; circuit: string[] }> = {
   conductor_undersized: { equipment: ['MCA'], circuit: ['Wire'] },
   conductor_unknown: { equipment: [], circuit: ['Wire'] },
   shared_breaker_exceeds_mocp: { equipment: ['MOCP'], circuit: ['Breaker', 'Description'] },
+  grouped_fused: { equipment: ['MOCP'], circuit: ['Breaker', 'Description'] },
+  conductor_protection: { equipment: [], circuit: ['Breaker'] },
   possible_match: { equipment: ['Tag'], circuit: ['Description'] },
   no_panel_schedules: { equipment: [], circuit: [] },
 };

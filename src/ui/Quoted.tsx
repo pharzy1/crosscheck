@@ -1,3 +1,4 @@
+import { citedSheets, topRfis, type Rfi } from '../core/rfi.ts';
 import type { CrossFinding, CrossValue } from '../core/threeDocs.ts';
 import type { NoteQuestion, SheetText } from '../core/types.ts';
 import { SeverityBadge } from './Coordination.tsx';
@@ -96,6 +97,43 @@ export function CrossChecks({ findings, onShow }: { findings: CrossFinding[]; on
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+
+export function TopFindings({ rfis, onShow }: { rfis: Rfi[]; onShow?: ShowBox }) {
+  const top = topRfis(rfis);
+  if (top.length === 0) return null;
+  return (
+    <section className="panel top-findings" aria-labelledby="top-h">
+      <div className="panel-head">
+        <h2 id="top-h">Top findings</h2>
+        <span className="hint">The highest-ranked RFIs. Candidates to confirm on the sheets, not verdicts on the design.</span>
+      </div>
+      <ol className="top-list">
+        {top.map((r) => (
+          <li key={r.key}>
+            <strong>
+              {r.number}: {r.subject}
+            </strong>
+            <p>{r.stake}</p>
+            <div className="top-links">
+              {citedSheets(r).map((c, i) =>
+                onShow ? (
+                  <button key={i} type="button" className="btn btn-small" onClick={() => onShow(c, `${r.number}: ${c.where}`, 'Cited')}>
+                    View on the drawing · {c.sheet}
+                  </button>
+                ) : (
+                  <span key={i} className="muted">
+                    {c.sheet}, p. {c.box.page}
+                  </span>
+                ),
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

@@ -1,5 +1,6 @@
-import { CONDUCTOR_NOTE, ampacity, checkSupply, nameplateVolts, parseSystem, phaseConductor } from './electrical.ts';
-import { CONN_HEADER, type Box, type Provenance } from './pdfTables.ts';
+import { CONDUCTOR_NOTE, SET_BASIS_NOTE, checkSupply, conductorAmpacity, nameplateVolts, parseAmpacityBasis, parseSystem, phaseConductor } from './electrical.ts';
+import { findSheetText } from './drawingNotes.ts';
+import { CONN_HEADER, type Box, type Provenance, type Word } from './pdfTables.ts';
 import { canonicalTag, parseMechanicalSchedule, parsePanelSchedules } from './schedules.ts';
 import type { Circuit, Equipment, Severity, SheetText } from './types.ts';
 
@@ -224,9 +225,15 @@ export function crossCheck(input: CrossInput): CrossFinding[] {
     const r0 = rows[0]!;
     const fused = /^\d+\/\d+\/\d$/.test(r0.disconnect) && input.notes?.disconnects?.length;
     const fuses = [...new Set(rows.map((r) => r.disconnect.split('/')[1]))];
+    // Each unit fused at or below its own MOCP: the difference is explained by the disconnects, so it is a note.
+    const explained = rows.every((r) => {
+      const m = /^\d+\/(\d+)\/\d$/.exec(r.disconnect);
+      const mocp = mech.get(canonicalTag(r.tag))?.mocp ?? r.mocp;
+      return m && mocp !== null && Number(m[1]) <= mocp;
+    });
     push({
       code: 'connection_vs_panel',
-      severity: 'check',
+      severity: explained && fused ? 'info' : 'check',
       tags: rows.map((r) => r.tag),
       title: `${cktName(ck)}: ${r0.sheet} gives ${rows.length === 1 ? r0.tag : `${rows.length} units`} MOCP ${[...new Set(rows.map((r) => r.mocp))].join('/')} A; ${ckSheet(ck)} shows a ${ck.breaker} A breaker`,
       detail: `${r0.sheet} lists ${rows.map((r) => r.tag).join(', ')} at MOCP ${[...new Set(rows.map((r) => r.mocp))].join('/')} A on ${r0.circuitText}; ${ckSheet(ck)} shows ${cktName(ck)} as a ${ck.breaker} A, ${ck.poles}-pole breaker.${
@@ -237,41 +244,79 @@ export function crossCheck(input: CrossInput): CrossFinding[] {
     });
   }
 
-  // Conductors from the connection schedule's wire sizes, against the larger of the two MCAs.
+  // Conductors from the connection schedule's wire sizes, against the larger of the two MCAs, at the set's own ampacity basis when it states one.
+  const basisQuote = input.notes?.conductors?.[0];
+  const basis = basisQuote ? parseAmpacityBasis(basisQuote.text) : null;
   let checked = 0;
-  const sizes = new Set<string>();
+  const sizes = new Map<string, { amps: number; column: number }>();
+  let margin: { tag: string; conductor: string; amps: number; mca: number } | null = null;
   for (const r of conn) {
     const conductor = phaseConductor(r.wire);
-    const amp = ampacity(conductor);
+    const a = conductorAmpacity(conductor, basis);
     const e = mech.get(canonicalTag(r.tag));
     const mca = Math.max(e?.mca ?? 0, r.mca ?? 0);
-    if (amp === null || mca === 0) continue;
+    if (a === null || mca === 0) continue;
+    const amp = a.amps;
     checked++;
-    sizes.add(conductor!);
+    sizes.set(conductor!, a);
+    if (!margin || amp / mca < margin.amps / margin.mca) margin = { tag: r.tag, conductor: conductor!, amps: amp, mca };
     if (amp < mca) {
       push({
         code: 'conductor_undersized',
         severity: 'must-fix',
         tags: [r.tag],
         title: `${r.tag}: ${conductor} conductors carry ${amp} A, below the ${mca} A MCA`,
-        detail: `${r.sheet} sizes ${r.tag} at ${r.wire}; ${conductor} copper is ${amp} A (${CONDUCTOR_NOTE}), below the MCA of ${mca} A.`,
+        detail: `${r.sheet} sizes ${r.tag} at ${r.wire}; ${conductor} copper is ${amp} A at the ${a.column} °C column (${basis ? SET_BASIS_NOTE : CONDUCTOR_NOTE}), below the MCA of ${mca} A.`,
         values: [cnVal(r, 'Wire', r.wire), ...(e?.mca ? [eqVal(e, 'MCA', `${e.mca} A`)] : []), cnVal(r, 'MCA', `${r.mca} A`)],
       });
     }
   }
   if (checked > 0) {
-    const basis = input.notes?.conductors ?? [];
+    const used = [...sizes].map(([size, a]) => `${size} ${a.amps} A (${a.column} °C)`).join(', ');
     push({
       code: 'conductor_basis',
       severity: 'info',
       tags: [],
-      title: `Conductors: ${checked} units checked against ${conn[0]!.sheet}'s wire sizes (${[...sizes].join(', ')})`,
-      detail: `The panel schedules give no wire sizes, so ${conn[0]!.sheet}'s are used. Each conductor's ampacity is checked against the larger of the two MCAs (${CONDUCTOR_NOTE}).${
-        basis.length ? ` ${basis[0]!.where} states its own basis: 60 °C ampacities for sizes up to #1 AWG and 75 °C above. This check uses the 75 °C column only, so it does not apply that 60 °C basis; check the #1 AWG and smaller sizes against it.` : ''
-      }`,
+      title: `Conductors: ${checked} units checked against ${conn[0]!.sheet}'s wire sizes; ${out.some((f) => f.code === 'conductor_undersized') ? 'some below their MCA' : 'none below its MCA'}`,
+      detail: `The panel schedules give no wire sizes, so ${conn[0]!.sheet}'s are used, against the larger of the two MCAs. ${
+        basis && basisQuote
+          ? `Ampacity follows the set's own basis (${basisQuote.where}): ${basis.low} °C for sizes up to ${basis.upTo} AWG, ${basis.high} °C above (${SET_BASIS_NOTE}).`
+          : `Ampacity from the 75 °C column (${CONDUCTOR_NOTE}).`
+      } Values used: ${used}.${margin ? ` Closest: ${margin.tag}, ${margin.conductor} at ${margin.amps} A for a ${margin.mca} A MCA.` : ''}`,
       values: [],
-      quotes: basis,
+      quotes: basisQuote ? [basisQuote] : [],
     });
+  }
+  return out;
+}
+
+/**
+ * Marks in a panel schedule's notes column ("R", "N", "E", "SR") with the
+ * legend line that defines each, e.g. "R - REUSE EXISTING CIRCUIT BREAKER FOR
+ * NEW LOAD". Keyed "PANEL CIRCUIT". Only marks the page's own legend defines.
+ */
+export function panelMarks(words: Word[], provenance: Record<string, Provenance>): Record<string, SheetText[]> {
+  const out: Record<string, SheetText[]> = {};
+  const legends = new Map<number, Map<string, SheetText>>();
+  for (const [key, p] of Object.entries(provenance)) {
+    const m = /^ckt:([^:]+):(.+)$/.exec(key);
+    if (!m) continue;
+    if (!legends.has(p.page)) {
+      const defs = new Map<string, SheetText>();
+      for (const mark of ['R', 'N', 'E', 'SR']) {
+        const q = findSheetText(words, [p.page], new RegExp(String.raw`(?<![A-Z])${mark}\s+-\s+[A-Z][A-Z ]+?(?=\s+(?:R|E|SR|N)\s+-|\.|$)`))[0];
+        if (q) defs.set(mark, { ...q, where: `${q.sheet} panel schedule notes` });
+      }
+      legends.set(p.page, defs);
+    }
+    const defs = legends.get(p.page)!;
+    const r = p.row;
+    const mark = words.find((w) => w.page === p.page && defs.has(w.text) && w.top >= r.top - 1 && w.bottom <= r.bottom + 1 && w.x0 >= r.x0 && w.x1 <= r.x1);
+    if (!mark) continue;
+    out[`${m[1]} ${m[2]}`] = [
+      { text: mark.text, box: { page: mark.page, x0: mark.x0, x1: mark.x1, top: mark.top, bottom: mark.bottom }, sheet: p.sheet, where: `${p.sheet} ${m[1]} ${m[2]}, notes column` },
+      defs.get(mark.text)!,
+    ];
   }
   return out;
 }
