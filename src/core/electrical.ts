@@ -81,8 +81,6 @@ export function conductorAmpacity(conductor: string | null, basis: AmpacityBasis
 /** The note a conductor finding carries when it uses the set's own basis. */
 export const SET_BASIS_NOTE = 'NEC Table 310.16, using the column the drawing set states for each size; verify against the adopted edition';
 
-/** Pointer for the conductor-protection question on shared branch circuits. */
-export const CONDUCTOR_PROTECTION_CITATION = 'NEC 240.4(D) and 240.4(G); verify against the adopted edition';
 
 /** Read the phase conductor size from wire text such as "3#8, #10G", "#12, #12G", "4#4/0" or "3-250 kcmil". */
 export function phaseConductor(wire: string): string | null {

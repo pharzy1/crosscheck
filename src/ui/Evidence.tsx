@@ -13,7 +13,7 @@ const FIELDS: Record<FindingCode, RegExp> = {
   conductor_unknown: /^wire$/i,
   shared_breaker_exceeds_mocp: /^(mocp|breaker.*|description)$/i,
   grouped_fused: /^(mocp|breaker.*|description)$/i,
-  conductor_protection: /^(breaker.*|wire)$/i,
+  reused_branch_circuit: /^(breaker.*|description)$/i,
   possible_match: /^(tag|description)$/i,
   no_panel_schedules: /^$/,
 };

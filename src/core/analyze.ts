@@ -130,6 +130,6 @@ export function analyze(set: BidSet, extraClaims: ResponsibilityClaim[] = []): A
     questions,
     applicability,
     cross,
-    rfis: withRows(draftRfis(coordination.findings, cells, equipment, unclear, undefinedParties, questions, cross), set, circuits, equipment),
+    rfis: withRows(draftRfis(coordination.findings, cells, equipment, unclear, undefinedParties, questions, cross, { connections: set.connections ? parseConnections(set.connections) : undefined, circuits }), set, circuits, equipment),
   };
 }

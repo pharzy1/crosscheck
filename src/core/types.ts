@@ -68,7 +68,7 @@ export type FindingCode =
   | 'possible_match'
   | 'no_panel_schedules'
   | 'grouped_fused'
-  | 'conductor_protection';
+  | 'reused_branch_circuit';
 
 export interface Finding {
   id: string;

@@ -48,6 +48,14 @@ export interface PageReading {
   circuits: CircuitReading[];
 }
 
+/** A value whose column couldn't be checked because the page has no header for it. Used, but listed. */
+export interface Unverified {
+  page: number;
+  kind: 'equipment' | 'circuit';
+  field: string;
+  text: string;
+}
+
 export interface Rejected {
   page: number;
   kind: 'equipment' | 'circuit';
@@ -147,6 +155,108 @@ const num = (s: string) => {
 // Circuit numbers are kept as written: on a panelboard "1" with 3 poles is 1-3-5, on a switchboard it is just 1.
 const circuitAsWritten = (text: string) => text.replace(/\s+/g, '').replace(/,/g, '-');
 
+/** Column headers by kind. Fields that are checked, plus neighbours they could be confused with. */
+const HEADER_KINDS: [string, RegExp][] = [
+  ['mca', /^MCA$/i],
+  ['mocp', /^(MOCP|MOP|MFS)$/i],
+  ['volts', /^(V\/PH\/HZ|V\/PH|VOLTS?|VOLTAGE)$/i],
+  ['phase', /^(PH|PHASES?|Ø)$/i],
+  ['breaker', /^(TRIP|BREAKER|OCPD|AMPS?)$/i],
+  ['poles', /^(POLES?|P)$/i],
+  ['circuit', /^(CKT\.?|CKT#|CIRCUIT)$/i],
+  ['frame', /^FRAME$/i],
+  // Not "VA" or "A": schedules print those as units after every value.
+  ['load', /^(KVA|KW|HP|FLA|RLA)$/i],
+  ['disconnect', /^(DISC\.?|DISCONNECT|DISC\/FUSE\/POLES)$/i],
+  ['wire', /^(WIRE|CONDUCTORS?)$/i],
+];
+/** Fields that are checked against their column, and the header kinds that count for each (V/PH/HZ heads both volts and phase). */
+const CHECKED: Record<string, string[]> = { mca: ['mca'], mocp: ['mocp'], volts: ['volts'], phase: ['phase', 'volts'], breaker: ['breaker'], poles: ['poles'] };
+
+interface Header {
+  kind: string;
+  x0: number;
+  x1: number;
+  top: number;
+  bottom: number;
+}
+
+/**
+ * The page's own column headers: words that name a column, plus headers set
+ * vertically one letter per line ("C","K","T","#" above each other reads CKT#),
+ * as two-sided panelboards often are.
+ */
+export function pageHeaders(pageWords: Word[]): Header[] {
+  const out: Header[] = [];
+  const kindOf = (t: string) => HEADER_KINDS.find(([, re]) => re.test(t.replace(/:$/, '')))?.[0];
+  for (const w of pageWords) {
+    const k = kindOf(w.text);
+    if (k && w.text.length > 1) out.push({ kind: k, x0: w.x0, x1: w.x1, top: w.top, bottom: w.bottom });
+  }
+  // Letters stacked in one narrow column, top to bottom. A stack can also pick up a stray letter from a row above ("R" notes),
+  // so any run of its letters that spells a header counts.
+  const stacks: { cx: number; bottom: number; letters: Word[] }[] = [];
+  for (const c of pageWords.filter((w) => w.text.length === 1).sort((a, b) => a.top - b.top)) {
+    const cx = (c.x0 + c.x1) / 2;
+    const h = c.bottom - c.top;
+    const s = stacks.find((k) => Math.abs(k.cx - cx) < h * 0.4 && c.top - k.bottom < h * 0.4 && c.top > k.bottom - h * 0.5);
+    if (s) {
+      s.letters.push(c);
+      s.bottom = c.bottom;
+    } else stacks.push({ cx, bottom: c.bottom, letters: [c] });
+  }
+  for (const s of stacks) {
+    const L = s.letters;
+    for (let i = 0; i < L.length; i++) {
+      for (let j = L.length; j >= i + 2; j--) {
+        const k = kindOf(L.slice(i, j).map((w) => w.text).join(''));
+        if (!k) continue;
+        const ws = L.slice(i, j);
+        out.push({ kind: k, x0: Math.min(...ws.map((w) => w.x0)), x1: Math.max(...ws.map((w) => w.x1)), top: ws[0]!.top, bottom: ws.at(-1)!.bottom });
+        i = j - 1;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Row and column coherence for one row of cells. Row: every non-empty cell
+ * overlaps the anchor cell's line band (a wrapped cell may run onto the next
+ * lines, but must touch the band). Column: each checked field sits closest to
+ * a header of its own kind in the nearest header row above. Returns the
+ * problem, if any, and the fields whose column couldn't be checked.
+ */
+function coherence(got: Record<string, Word[]>, anchor: string, skip: string[], headers: Header[]): { problem: string | null; unverified: string[] } {
+  const a = got[anchor] ?? [];
+  if (a.length === 0) return { problem: null, unverified: [] };
+  const h = Math.max(...a.map((w) => w.bottom - w.top));
+  const top = Math.min(...a.map((w) => w.top)) - h * 0.3;
+  const bottom = Math.max(...a.map((w) => w.bottom)) + h * 0.3;
+  for (const [k, ws] of Object.entries(got)) {
+    if (k === anchor || skip.includes(k) || ws.length === 0) continue;
+    if (!ws.some((w) => w.bottom > top && w.top < bottom)) return { problem: `row: ${k} "${join(ws)}" is not on the same line as ${anchor} "${join(a)}"`, unverified: [] };
+  }
+  const unverified: string[] = [];
+  for (const [k, kinds] of Object.entries(CHECKED)) {
+    const ws = got[k];
+    if (!ws || ws.length === 0) continue;
+    const above = headers.filter((x) => kinds.includes(x.kind) && x.bottom <= top + h * 0.3);
+    if (above.length === 0) {
+      unverified.push(k);
+      continue;
+    }
+    // The header row this table uses: the nearest header of this kind above the row, with the headers set around it.
+    const nearest = above.reduce((p, x) => (x.bottom > p.bottom ? x : p));
+    const group = headers.filter((x) => x.bottom <= top + h * 0.3 && Math.abs(x.top - nearest.top) < h * 3.5);
+    const cx = (Math.min(...ws.map((w) => w.x0)) + Math.max(...ws.map((w) => w.x1))) / 2;
+    const closest = group.reduce((p, x) => (Math.abs((x.x0 + x.x1) / 2 - cx) < Math.abs((p.x0 + p.x1) / 2 - cx) ? x : p));
+    if (!kinds.includes(closest.kind)) return { problem: `column: ${k} "${join(ws)}" sits under a ${closest.kind.toUpperCase()} header, not ${kinds[0]!.toUpperCase()}`, unverified: [] };
+  }
+  return { problem: null, unverified };
+}
+
 /**
  * Turn a model's reading of one page into schedule rows, checking every cell
  * against the page. Returns the rows that passed and the reasons for the rest.
@@ -156,6 +266,8 @@ export function verifyReading(reading: PageReading, pageWords: Word[], page: num
   const panels: string[][] = [];
   const provenance: Record<string, Provenance> = {};
   const rejected: Rejected[] = [];
+  const unverified: Unverified[] = [];
+  const headers = pageHeaders(pageWords);
 
   for (const r of reading.equipment) {
     const got: Record<string, Word[]> = {};
@@ -176,6 +288,11 @@ export function verifyReading(reading: PageReading, pageWords: Word[], page: num
       else if (!/\d{3}/.test(text('volts'))) problem = `volts "${text('volts')}" has no voltage in it`;
       else if (text('mca') && !Number.isFinite(num(text('mca')))) problem = `MCA "${text('mca')}" isn't a number`;
       else if (text('mocp') && !Number.isFinite(num(text('mocp')))) problem = `MOCP "${text('mocp')}" isn't a number`;
+    }
+    if (!problem) {
+      const c = coherence(got, 'tag', [], headers);
+      problem = c.problem;
+      if (!problem) unverified.push(...c.unverified.map((field) => ({ page, kind: 'equipment' as const, field, text: `${text('tag')} ${field} "${text(field)}"` })));
     }
     if (problem) {
       rejected.push({ page, kind: 'equipment', reason: problem, text: preview });
@@ -233,6 +350,12 @@ export function verifyReading(reading: PageReading, pageWords: Word[], page: num
       else if (!Number.isFinite(num(text('breaker')))) problem = `breaker "${text('breaker')}" isn't a number`;
       else if (!text('description')) problem = 'no description';
     }
+    if (!problem) {
+      // Two-sided panelboards: each half is its own row, anchored on its own circuit number. Panel name and system are headings, not row cells.
+      const c = coherence(got, 'circuit', ['panel', 'system'], headers);
+      problem = c.problem;
+      if (!problem) unverified.push(...c.unverified.map((field) => ({ page, kind: 'circuit' as const, field, text: `${text('panel')} ${text('circuit')} ${field} "${text(field)}"` })));
+    }
     if (problem) {
       rejected.push({ page, kind: 'circuit', reason: problem, text: preview });
       continue;
@@ -249,7 +372,7 @@ export function verifyReading(reading: PageReading, pageWords: Word[], page: num
     provenance[key] = { sheet, page, row: union(all.length ? all : got.description!, page), fields };
   }
 
-  return { mechanical, panels, provenance, rejected };
+  return { mechanical, panels, provenance, rejected, unverified };
 }
 
 /** Combine verified page readings into the same shape the layout reader produces. */

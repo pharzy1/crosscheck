@@ -53,3 +53,39 @@ test('reads a real switchboard circuit and refuses one with no breaker', () => {
   assert.deepEqual(v.panels[0]!.slice(3, 7), ['9', 'CU-D2', '110', '3']);
   assert.equal(v.rejected.length, 1);
 });
+
+/** The CU-C row, directly above CU-D on M2.00: its chassis 2 MOCP is "110 A". */
+function cuCMocp(): number[] {
+  const tag = id(m200, 'CU-C');
+  const row = m200.filter((w) => Math.abs(w.top - m200[tag]!.top) < 3);
+  const at = (t: string, nth = 0) => m200.indexOf(row.filter((w) => w.text === t)[nth]!);
+  return [at('110', 1), at('A', 3)];
+}
+
+test('rejects a row whose MOCP comes from the neighbouring row', () => {
+  const v = verifyReading({ equipment: [{ ...cuD(), mocp: cuCMocp() }], circuits: [] }, m200, 4, 'M2.00');
+  assert.equal(v.mechanical.length, 0);
+  assert.match(v.rejected[0]!.reason, /^row: mocp "110 A" is not on the same line as tag "CU-D"/);
+});
+
+test('rejects a row whose MCA and MOCP are swapped', () => {
+  const r = cuD();
+  const v = verifyReading({ equipment: [{ ...r, mca: r.mocp, mocp: r.mca }], circuits: [] }, m200, 4, 'M2.00');
+  assert.equal(v.mechanical.length, 0);
+  assert.match(v.rejected[0]!.reason, /^column: mca "100 A" sits under a MOCP header, not MCA/);
+});
+
+test('checks two-sided panelboard columns against headers set one letter per line', () => {
+  // AC3A circuit 1-3-5: "40 A" under the vertical "AMPS", "3" under "POLE", on the circuit's own line.
+  const row = e700.filter((w) => Math.abs(w.top - e700[id(e700, 'FC-A-3,')]!.top) < 3 && w.x1 < 900);
+  const at = (t: string) => e700.indexOf(row.find((w) => w.text === t)!);
+  const panel = e700.indexOf(e700.find((w) => w.text === 'AC3A')!);
+  const good: CircuitReading = { panel: [panel], system: [], circuit: [at('1')], description: [at('FC-A-3,'), at('FC-B-4,'), at('FC-A-2,'), at('FC-A-1')], breaker: [at('40'), at('A')], poles: [at('3')], wire: [] };
+  const ok = verifyReading({ equipment: [], circuits: [good] }, e700, 35, 'E7.00');
+  assert.deepEqual(ok.rejected, []);
+  assert.deepEqual(ok.unverified, []);
+  assert.deepEqual(ok.panels[0]!.slice(3, 7), ['1', 'FC-A-3, FC-B-4, FC-A-2, FC-A-1', '40', '3']);
+  // Breaker and poles swapped: the poles "3" sits under POLE, not AMPS.
+  const bad = verifyReading({ equipment: [], circuits: [{ ...good, breaker: good.poles, poles: good.breaker }] }, e700, 35, 'E7.00');
+  assert.match(bad.rejected[0]!.reason, /^column: breaker "3" sits under a POLES header, not BREAKER/);
+});

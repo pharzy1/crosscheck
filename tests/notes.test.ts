@@ -148,8 +148,8 @@ test('the notes become candidate RFIs alongside the schedule findings', () => {
   assert.deepEqual(
     analyze(empty).rfis.map((r) => r.subject),
     [
-      'Duct smoke detectors: ambiguous, both trades may price it (install)',
-      'Fire alarm contractor: named, scope not defined (candidate RFI)',
+      // One issue: the smoke detectors and the fire alarm contractor named in the same note.
+      'Duct smoke detectors: ambiguous, both trades may price it (install); fire alarm contractor named, scope not defined',
       'Smoke detectors testing: responsibility not assigned (candidate RFI)',
       'VRF communication wiring: confirm it is in the Division 26 control wiring (candidate RFI)',
     ],

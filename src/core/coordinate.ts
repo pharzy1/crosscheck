@@ -1,4 +1,4 @@
-import { ampacity, checkBreaker, checkSupply, CONDUCTOR_NOTE, CONDUCTOR_PROTECTION_CITATION, conductorAmpacity, hasCompressor, mocpCitation, phaseConductor, SET_BASIS_NOTE, type AmpacityBasis } from './electrical.ts';
+import { ampacity, checkBreaker, checkSupply, CONDUCTOR_NOTE, hasCompressor, mocpCitation, type AmpacityBasis } from './electrical.ts';
 import { canonicalTag, spacedTag } from './schedules.ts';
 import type { ConnectionRow } from './threeDocs.ts';
 import type { Circuit, CoordinationRow, Equipment, Finding, FindingCode, Severity, SheetText } from './types.ts';
@@ -36,7 +36,7 @@ const SEVERITY: Record<FindingCode, Severity> = {
   possible_match: 'check',
   no_panel_schedules: 'info',
   grouped_fused: 'info',
-  conductor_protection: 'check',
+  reused_branch_circuit: 'check',
 };
 
 export const SEVERITY_ORDER: Record<Severity, number> = { 'must-fix': 0, check: 1, info: 2 };
@@ -243,10 +243,26 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[], conn?: C
     }
   }
 
+  // New loads on existing branch circuits whose conductors no sheet sizes: ask whether they are adequate.
+  for (const c of equipmentCircuits) {
+    const marks = conn?.circuitMarks?.[`${c.panel} ${c.circuit}`] ?? [];
+    if (marks[0]?.text !== 'R' || c.wireText || !c.tags.some((t) => byCanon.has(canonicalTag(t)))) continue;
+    const f = add(
+      'reused_branch_circuit',
+      c.tags[0]!,
+      `Panel ${c.panel} circuit ${c.circuit}: new loads on an existing branch circuit; conductor size and condition not shown`,
+      `${c.panel} ${c.circuit} (${c.breaker} A, ${c.poles}-pole, feeding ${c.tags.join(', ')})`,
+      [c.source],
+    );
+    f.quotes = [...marks, ...(conn?.reuseNotes ?? [])];
+    f.circuits = [`${c.panel} ${c.circuit}`];
+    for (const r of rows) if (r.circuit === c) r.findings.push(f);
+  }
+
   pairMislabels(findings);
   const merged = mergeRepeats(findings, rows);
   // Within a severity, lead with what changes equipment or protection, then missing feeds, then bookkeeping.
-  const CODE_ORDER: FindingCode[] = ['breaker_exceeds_mocp', 'voltage_mismatch', 'phase_mismatch', 'conductor_undersized', 'unfed_equipment', 'breaker_below_mca', 'shared_breaker_exceeds_mocp', 'conductor_protection', 'orphan_circuit', 'possible_match', 'tag_variant', 'grouped_fused', 'conductor_unknown', 'no_panel_schedules'];
+  const CODE_ORDER: FindingCode[] = ['breaker_exceeds_mocp', 'voltage_mismatch', 'phase_mismatch', 'conductor_undersized', 'unfed_equipment', 'breaker_below_mca', 'shared_breaker_exceeds_mocp', 'reused_branch_circuit', 'orphan_circuit', 'possible_match', 'tag_variant', 'grouped_fused', 'conductor_unknown', 'no_panel_schedules'];
   merged.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || CODE_ORDER.indexOf(a.code) - CODE_ORDER.indexOf(b.code));
   return { rows, findings: merged, equipmentCount: equipment.length, circuitCount: equipmentCircuits.length };
 }
@@ -277,8 +293,6 @@ function groupFindings(c: Circuit, byCanon: Map<string, Equipment>, add: Add, co
     const sheet = fs[0]!.row.sheet;
     const discs = [...new Set(fs.map((f) => f.row.disconnect))];
     const wires = [...new Set(fs.map((f) => f.row.wire))];
-    const conductor = wires.length === 1 ? phaseConductor(wires[0]!) : null;
-    const amp = conductorAmpacity(conductor, conn.basis?.basis ?? null);
     const marks = conn.circuitMarks?.[`${c.panel} ${c.circuit}`] ?? [];
     const reused = marks[0]?.text === 'R';
     const segment = `Which segment that size describes can't be told from the sheets: ${sheet} gives one wire size per unit row, under the column header "${conn.wireHeader?.text ?? 'WIRE SIZE'}", and no header or note says whether it is the shared branch circuit from the ${c.breaker} A breaker or each unit's run from its disconnect.${
@@ -295,18 +309,6 @@ function groupFindings(c: Circuit, byCanon: Map<string, Equipment>, add: Add, co
     note.quotes = quotes;
     note.circuits = [`${c.panel} ${c.circuit}`];
     out.push(note);
-    if (amp && amp.amps < c.breaker) {
-      const q = add(
-        'conductor_protection',
-        units[0]!.tag,
-        `${label}: confirm conductor protection (${conductor} conductors on a ${c.breaker} A breaker)`,
-        `The only conductor size the set gives for this circuit is ${wires[0]} (${sheet}); ${conductor} copper is ${amp.amps} A at the ${amp.column} °C column the set states for it (${SET_BASIS_NOTE}), below the ${c.breaker} A breaker. If those are the branch-circuit conductors from the breaker, confirm how they are protected (${CONDUCTOR_PROTECTION_CITATION}). If they are only the disconnect-to-unit runs, ask for the branch-circuit conductor size${reused ? ', since the breaker is marked for reuse and the existing branch conductors are not sized on any sheet' : ''}. This is a question, not a finding of a violation.`,
-        ev,
-      );
-      q.quotes = [...quotes, ...(conn.basis ? [conn.basis.quote] : [])];
-      q.circuits = [`${c.panel} ${c.circuit}`];
-      out.push(q);
-    }
   } else if (smallest && c.breaker > smallest.mocp!) {
     out.push(
       add(
@@ -408,17 +410,28 @@ function mergeRepeats(findings: Finding[], rows: CoordinationRow[]): Finding[] {
     head.evidence = fs.flatMap((f) => f.evidence.slice(0, 1));
     for (const f of fs.slice(1)) replaced.set(f, head);
   }
-  // The same conductor-protection question on several circuits is one question.
-  const prot = findings.filter((f) => f.code === 'conductor_protection');
-  if (prot.length > 1) {
-    const head = prot[0]!;
-    const circuits = prot.flatMap((f) => f.circuits ?? []);
-    const m = /\((#\S+) conductors on a (\d+) A breaker\)/.exec(head.title);
-    head.title = `Confirm conductor protection on ${prot.length} shared circuits (${m ? `${m[1]} conductors on ${m[2]} A breakers` : 'conductors smaller than their breakers'})`;
-    head.detail = `${circuits.join('; ')}. ${head.detail.replace(/^.*?The only conductor size/, 'On each, the only conductor size')}`;
-    head.evidence = prot.flatMap((f) => f.evidence.slice(0, 1));
+  // New loads on several reused branch circuits: one question.
+  const reused = findings.filter((f) => f.code === 'reused_branch_circuit');
+  if (reused.length > 0) {
+    const head = reused[0]!;
+    const firstQuotes = head.quotes;
+    const circuits = reused.flatMap((f) => f.circuits ?? []);
+    const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+    const n = words[reused.length] ?? String(reused.length);
+    head.title = `${n} new HVAC load${reused.length === 1 ? '' : 's'} reuse existing branch circuits whose conductor size and condition aren't shown`;
+    const legend = firstQuotes?.[1];
+    const notes = (firstQuotes ?? []).filter((q) => /flag note$/.test(q.where));
+    head.detail = `${n} new HVAC load${reused.length === 1 ? '' : 's'} reuse existing branch circuits whose conductor size and condition aren't shown. ${reused[0]!.evidence[0]?.document.split(' ')[0] ?? 'The panel schedule'} marks each of these breakers "R"${legend ? ` ("${legend.text}")` : ''}: ${reused.map((f) => f.detail).join('; ')}.${
+      notes.length ? ` ${[...new Set(notes.map((q) => q.where.replace(/ note \S+ flag note$/, '')))].join(', ')} flag note 1: "${notes[0]!.text.replace(/^\d\.\s*/, '')}"` : ''
+    } No sheet gives the existing conductors' size or condition. Confirm the existing conductors are adequate for the new loads and breakers, or whether new conductors are required.`;
+    head.evidence = reused.flatMap((f) => f.evidence);
     head.circuits = circuits;
-    for (const f of prot.slice(1)) replaced.set(f, head);
+    const seen = new Set<string>();
+    head.quotes = reused.flatMap((f) => f.quotes ?? []).filter((q) => {
+      const k = `${q.where}|${q.text}|${q.box.page}|${Math.round(q.box.top)}`;
+      return !seen.has(k) && seen.add(k);
+    });
+    for (const f of reused.slice(1)) replaced.set(f, head);
   }
   if (replaced.size === 0) return findings;
   for (const r of rows) r.findings = [...new Set(r.findings.map((f) => replaced.get(f) ?? f))];

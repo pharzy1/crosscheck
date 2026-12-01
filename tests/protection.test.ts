@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { analyze } from '../src/core/analyze.ts';
+import { topRfis } from '../src/core/rfi.ts';
 import { conductorAmpacity, parseAmpacityBasis } from '../src/core/electrical.ts';
 import { yavapaiSet } from './real.ts';
 
@@ -27,16 +28,19 @@ test('grouped fan coil circuits: each unit has its own 15 A fused disconnect, so
   assert.match(n.detail, /Which segment that size describes can't be told from the sheets/);
 });
 
-test('one question, not a violation: confirm conductor protection, citing 240.4(D) and 240.4(G)', () => {
-  const q = a().coordination.findings.filter((x) => x.code === 'conductor_protection');
-  assert.equal(q.length, 1);
-  assert.equal(q[0]!.title, 'Confirm conductor protection on 10 shared circuits (#12 conductors on 40 A breakers)');
-  assert.equal(q[0]!.circuits!.length, 10);
-  assert.match(q[0]!.detail, /#12 copper is 20 A at the 60 °C column the set states for it/);
-  assert.match(q[0]!.detail, /NEC 240\.4\(D\) and 240\.4\(G\); verify against the adopted edition/);
-  assert.match(q[0]!.detail, /This is a question, not a finding of a violation\./);
-  // The 20 A BCC circuits carry #12 at 20 A: no question.
-  assert.deepEqual(q[0]!.circuits, ['AC3A 1-3-5', 'AC3A 9-11-13', 'AC2A 1-3-5', 'AC3A 2-4-6', 'AC2A 9-11-13', 'AC2A 2-4-6', 'AC1A 10-12-14', 'AC1A 2-4-6', 'AC1A 1-3-5', 'AC1A 9-11-13']);
+test('reused branch circuits: one RFI asking whether the existing conductors are adequate, with no NEC citation', () => {
+  const f = a().coordination.findings.filter((x) => x.code === 'reused_branch_circuit');
+  assert.equal(f.length, 1);
+  const r = f[0]!;
+  assert.equal(r.title, "Ten new HVAC loads reuse existing branch circuits whose conductor size and condition aren't shown");
+  assert.deepEqual(r.circuits, ['AC1A 1-3-5', 'AC1A 2-4-6', 'AC1A 9-11-13', 'AC1A 10-12-14', 'AC2A 1-3-5', 'AC2A 2-4-6', 'AC2A 9-11-13', 'AC3A 1-3-5', 'AC3A 2-4-6', 'AC3A 9-11-13']);
+  assert.match(r.detail, /Confirm the existing conductors are adequate for the new loads and breakers, or whether new conductors are required\.$/);
+  assert.doesNotMatch(r.detail, /\bNEC\b|240\.4/);
+  // Quotes both notes and every "R" mark, each boxed on its sheet.
+  const q = r.quotes!.map((x) => `${x.where}: ${x.text}`);
+  assert.ok(q.includes('E7.00 panel schedule notes: R - REUSE EXISTING CIRCUIT BREAKER FOR NEW LOAD'));
+  for (const s of ['E4.01', 'E4.02', 'E4.03']) assert.ok(q.includes(`${s} note D flag note: 1. UTILIZE EXISTING BRANCH CIRCUIT AS NOTED TO CONNECT POWER TO NEW HVAC EQUIPMENT.`), s);
+  assert.equal(q.filter((x) => /notes column: R$/.test(x)).length, 10);
 });
 
 test('duct smoke detectors: HX-1 is in scope at 8000 CFM, so the item is an RFI again', () => {
@@ -56,7 +60,7 @@ test('duct smoke detectors: HX-1 is in scope at 8000 CFM, so the item is an RFI 
     'M3.11 plan tag: (E)HX-1 VFD-1',
     'E4.11 plan tag: (E)HX-1',
   ]);
-  assert.ok(r.rfis.some((x) => x.subject === 'Duct smoke detectors: ambiguous, both trades may price it (install)'));
+  assert.ok(r.rfis.some((x) => x.subject.startsWith('Duct smoke detectors: ambiguous, both trades may price it (install); the 2,000 CFM note may apply to HX-1')));
 });
 
 test('one issue, one RFI, ranked: pricing first, then responsibility, then bookkeeping', () => {
@@ -64,14 +68,12 @@ test('one issue, one RFI, ranked: pricing first, then responsibility, then bookk
   assert.deepEqual(
     rfis.map((r) => `${r.tier} ${r.subject}`),
     [
-      '1 CU-D2: breaker exceeds nameplate MOCP (2 findings across M2.00, E7.00, E6.00)',
-      '1 CU-D1: M2.00 and E6.00 disagree on MCA (candidate RFI)',
+      '1 CU-D electrical data differs between M2.00 and E6.00 (both chassis)',
       '1 FC-E-7 / FC-D-8: likely one unit under 2 tags (4 findings across M2.00, E7.00, E6.00)',
       '1 BCC-F-4 / BCC-D-5: likely one unit under 2 tags (3 findings across M2.00, E7.00, E6.00)',
       '1 VFD-1: circuit not identified on the panel schedules (2 findings across M2.00, E7.00)',
-      '1 Confirm conductor protection on 10 shared circuits (#12 conductors on 40 A breakers)',
-      '2 Duct smoke detectors: ambiguous, both trades may price it (install)',
-      '2 Fire alarm contractor: named, scope not defined (candidate RFI)',
+      "1 Ten new HVAC loads reuse existing branch circuits whose conductor size and condition aren't shown",
+      '2 Duct smoke detectors: ambiguous, both trades may price it (install); the 2,000 CFM note may apply to HX-1; fire alarm contractor named, scope not defined',
       '2 Smoke detectors testing: responsibility not assigned (candidate RFI)',
       '2 VRF communication wiring: confirm it is in the Division 26 control wiring (candidate RFI)',
       '3 BCC-D-2: tag written differently on the panel schedule',
@@ -80,7 +82,12 @@ test('one issue, one RFI, ranked: pricing first, then responsibility, then bookk
   // Every document an RFI cites can be opened at a box on that sheet.
   const sheets = (i: number) => [...new Set(rfis[i]!.cites.map((c) => c.sheet))];
   assert.deepEqual(sheets(0), ['M2.00', 'E6.00', 'E7.00']);
-  assert.deepEqual(sheets(2), ['M2.00', 'E6.00', 'E7.00']);
+  assert.deepEqual(sheets(1), ['M2.00', 'E6.00', 'E7.00']);
+  // CU-D: each chassis on both sheets, and the panel breakers.
+  assert.match(rfis[0]!.question, /^CU-D1: M2\.00 MCA 66 A \/ MOCP 110 A; E6\.00 MCA 70 A \/ MOCP 110 A; E7\.00 DPRA circuit 8: 110 A breaker\. CU-D2: M2\.00 MCA 60 A \/ MOCP 100 A; E6\.00 MCA 70 A \/ MOCP 110 A; E7\.00 DPRA circuit 9: 110 A breaker\./);
+  assert.equal(rfis[0]!.stake, 'The electrical design and the equipment schedule may describe different units, so confirm which unit is being purchased before ordering it and sizing its circuits.');
+  // Top findings: five, with the responsibility item next to the schedule findings.
+  assert.deepEqual(topRfis(rfis).map((r) => r.number), ['RFI-001', 'RFI-002', 'RFI-003', 'RFI-004', 'RFI-006']);
   assert.ok(rfis.every((r) => r.stake.length > 0 && !/\$/.test(r.stake)));
 });
 
