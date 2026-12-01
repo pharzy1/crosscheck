@@ -7,10 +7,11 @@ import type { PanelSystem } from './types.ts';
  */
 
 /**
- * Allowable ampacity of copper conductors at 75 °C, the column most
- * terminations are rated for (NEC Table 310.16). Article 440 sizes HVAC
- * branch circuits from the nameplate MCA, so the conductor must carry at
- * least the MCA.
+ * Allowable ampacity of copper conductors, 75 °C column of NEC Table 310.16.
+ * Using this column assumes 75 °C-rated terminations (see NEC 110.14(C)).
+ * The check compares it with the nameplate MCA. Code citations here are
+ * pointers for a person to check, not statements of the code: verify them
+ * against the edition adopted for the project.
  */
 export const COPPER_75C_AMPACITY: Record<string, number> = {
   '#14': 20,
@@ -128,9 +129,33 @@ export function checkSupply(voltsText: string, phase: 1 | 3, system: PanelSystem
   return { deliveredVolts: delivered, voltageOk, phaseOk, needs, provides, marginal };
 }
 
-/** The breaker a unit needs: at least its MCA, at most its MOCP (NEC 440.22 limits the protective device to the nameplate MOCP). */
+/** The breaker a unit needs: at least its MCA, at most the MOCP on its nameplate. See mocpCitation for what to cite. */
 export function checkBreaker(breaker: number, mca: number | null, mocp: number | null): 'ok' | 'exceeds_mocp' | 'below_mca' {
   if (mocp !== null && breaker > mocp) return 'exceeds_mocp';
   if (mca !== null && breaker < mca) return 'below_mca';
   return 'ok';
 }
+
+/**
+ * Does the schedule describe equipment containing a refrigerant
+ * motor-compressor? Read from the unit's description, type and remarks, never
+ * from its tag: condensing units, heat pumps, rooftop units, chillers,
+ * packaged and DX units. A fan coil or air handler served by a remote
+ * condensing unit is not one, even on a refrigerant system.
+ */
+export function hasCompressor(text: string): boolean {
+  return /\b(compressors?|condensing\s+units?|condensers?|heat\s+pumps?|roof[-\s]?top\s+units?|RTUs?|chillers?|packaged|DX|air[-\s]conditioners?|split[-\s]system\s+outdoor)\b/i.test(text);
+}
+
+/**
+ * What to cite when a breaker exceeds the nameplate MOCP. NEC Article 440
+ * covers equipment containing a hermetic refrigerant motor-compressor, so
+ * 440.22 is cited only for such units; every unit is to be installed per its
+ * listing and labeling, 110.3(B). Pointers for a person to verify.
+ */
+export function mocpCitation(compressor: boolean): string {
+  return `${compressor ? 'NEC 440.22 and 110.3(B)' : 'NEC 110.3(B)'}; verify against the adopted edition`;
+}
+
+/** The note every conductor finding carries about the ampacity column it uses. */
+export const CONDUCTOR_NOTE = 'NEC Table 310.16, 75 °C column; this assumes 75 °C-rated terminations (see NEC 110.14(C)); verify against the adopted edition';

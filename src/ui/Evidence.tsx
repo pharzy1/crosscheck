@@ -13,6 +13,7 @@ const FIELDS: Record<FindingCode, RegExp> = {
   conductor_unknown: /^wire$/i,
   shared_breaker_exceeds_mocp: /^(mocp|breaker.*|description)$/i,
   possible_match: /^(tag|description)$/i,
+  no_panel_schedules: /^$/,
 };
 
 /** One document's row, field by field, with the fields the findings rest on marked. */

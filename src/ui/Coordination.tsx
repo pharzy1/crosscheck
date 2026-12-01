@@ -93,6 +93,7 @@ const FOCUS: Record<FindingCode, { equipment: string[]; circuit: string[] }> = {
   conductor_unknown: { equipment: [], circuit: ['Wire'] },
   shared_breaker_exceeds_mocp: { equipment: ['MOCP'], circuit: ['Breaker', 'Description'] },
   possible_match: { equipment: ['Tag'], circuit: ['Description'] },
+  no_panel_schedules: { equipment: [], circuit: [] },
 };
 
 export type ShowSheet = (which: 'equipment' | 'circuit', focus: string[], label: string) => void;

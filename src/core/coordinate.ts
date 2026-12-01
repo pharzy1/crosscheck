@@ -1,4 +1,4 @@
-import { ampacity, checkBreaker, checkSupply } from './electrical.ts';
+import { ampacity, checkBreaker, checkSupply, CONDUCTOR_NOTE, hasCompressor, mocpCitation } from './electrical.ts';
 import { canonicalTag, spacedTag } from './schedules.ts';
 import type { Circuit, CoordinationRow, Equipment, Finding, FindingCode, Severity } from './types.ts';
 
@@ -16,6 +16,7 @@ const SEVERITY: Record<FindingCode, Severity> = {
   conductor_unknown: 'info',
   shared_breaker_exceeds_mocp: 'check',
   possible_match: 'check',
+  no_panel_schedules: 'info',
 };
 
 export const SEVERITY_ORDER: Record<Severity, number> = { 'must-fix': 0, check: 1, info: 2 };
@@ -61,6 +62,17 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
   }
   const byCanon = new Map(equipment.map((e) => [canonicalTag(e.tag), e]));
   const rows: CoordinationRow[] = [];
+  // With no circuit naming any unit, "no circuit" would fire on every unit: say once that the check couldn't run.
+  const noPanels = equipmentCircuits.length === 0 && equipment.length > 0;
+  if (noPanels) {
+    add(
+      'no_panel_schedules',
+      'Panel schedules',
+      'No panel schedules found; equipment-to-circuit checks skipped.',
+      `None of the circuits read names a scheduled unit, so Crosscheck can't check circuits, breakers or conductors for the ${equipment.length} units on the equipment schedules. Add the electrical drawings, or the panel schedules as CSV or Excel. If the units reuse existing circuits described elsewhere, check those by hand.`,
+      [],
+    );
+  }
   /** Findings about a grouped circuit as a whole, raised once and shown on every unit it feeds. */
   const shared = new Map<Circuit, Finding[]>();
 
@@ -69,6 +81,10 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
     const push = (f: Finding) => rowFindings.push(f);
     const candidates = byTag.get(canonicalTag(eq.tag)) ?? [];
     const circuit = candidates[0] ?? null;
+    if (!circuit && noPanels) {
+      rows.push({ tag: eq.tag, equipment: eq, circuit: null, findings: rowFindings });
+      continue;
+    }
     if (!circuit) {
       const guess = likelyCircuit(eq, circuits);
       if (guess) {
@@ -156,7 +172,7 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
             'breaker_exceeds_mocp',
             eq.tag,
             `${eq.tag} breaker ${circuit.breaker} A exceeds its ${eq.mocp} A MOCP`,
-            `The nameplate maximum overcurrent protection is ${eq.mocp} A, so the breaker may not be larger (NEC 440.22). Panel ${circuit.panel} shows ${circuit.breaker} A.`,
+            `The nameplate maximum overcurrent protection is ${eq.mocp} A; panel ${circuit.panel} shows a ${circuit.breaker} A breaker. A breaker above the nameplate MOCP is a likely conflict to resolve before bid (${mocpCitation(hasCompressor(`${eq.description} ${eq.remarks}`))}).`,
             ev,
           ),
         );
@@ -181,7 +197,7 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
             'conductor_undersized',
             eq.tag,
             `${eq.tag} conductors (${circuit.conductor}, ${amps} A) are below its ${eq.mca} A MCA`,
-            `Copper ${circuit.conductor} is rated ${amps} A at 75 °C (NEC 310.16). The branch circuit must carry at least the nameplate MCA of ${eq.mca} A.`,
+            `Copper ${circuit.conductor} is rated ${amps} A, below the nameplate MCA of ${eq.mca} A (${CONDUCTOR_NOTE}).`,
             ev,
           ),
         );
@@ -209,7 +225,7 @@ export function coordinate(equipment: Equipment[], circuits: Circuit[]): Coordin
   pairMislabels(findings);
   const merged = mergeRepeats(findings, rows);
   // Within a severity, lead with what changes equipment or protection, then missing feeds, then bookkeeping.
-  const CODE_ORDER: FindingCode[] = ['breaker_exceeds_mocp', 'voltage_mismatch', 'phase_mismatch', 'conductor_undersized', 'unfed_equipment', 'breaker_below_mca', 'shared_breaker_exceeds_mocp', 'orphan_circuit', 'possible_match', 'tag_variant', 'conductor_unknown'];
+  const CODE_ORDER: FindingCode[] = ['breaker_exceeds_mocp', 'voltage_mismatch', 'phase_mismatch', 'conductor_undersized', 'unfed_equipment', 'breaker_below_mca', 'shared_breaker_exceeds_mocp', 'orphan_circuit', 'possible_match', 'tag_variant', 'conductor_unknown', 'no_panel_schedules'];
   merged.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || CODE_ORDER.indexOf(a.code) - CODE_ORDER.indexOf(b.code));
   return { rows, findings: merged, equipmentCount: equipment.length, circuitCount: equipmentCircuits.length };
 }
@@ -232,8 +248,8 @@ function groupFindings(c: Circuit, byCanon: Map<string, Equipment>, add: Add): F
       add(
         'shared_breaker_exceeds_mocp',
         units[0]!.tag,
-        `${label}: one ${c.breaker} A breaker feeds ${c.tags.length} units rated ${smallest.mocp} A MOCP`,
-        `${c.tags.join(', ')} share one ${c.breaker} A, ${c.poles}-pole breaker, but each unit's nameplate allows at most ${smallest.mocp} A of overcurrent protection (NEC 440.22). Confirm the manufacturer permits grouping them on this breaker, or show individual protection at each unit. Combined MCA is ${Math.round(totalMca * 10) / 10} A.`,
+        `${label}: confirm the manufacturer's installation instructions allow these ${c.tags.length} units (rated ${smallest.mocp} A MOCP) on a shared ${c.breaker} A breaker`,
+        `${c.tags.join(', ')} share one ${c.breaker} A, ${c.poles}-pole breaker; each unit's nameplate lists ${smallest.mocp} A MOCP. Shared circuits can be acceptable where the manufacturer's instructions allow them. Question for the engineer: do they, or should each unit get its own protection? Combined MCA is ${Math.round(totalMca * 10) / 10} A. (${mocpCitation(units.some((u) => hasCompressor(`${u.description} ${u.remarks}`)))})`,
         ev,
       ),
     );
@@ -256,7 +272,7 @@ function groupFindings(c: Circuit, byCanon: Map<string, Equipment>, add: Add): F
         'conductor_undersized',
         units[0]!.tag,
         `${label}: conductors (${c.conductor}, ${amps} A) are below the ${Math.round(totalMca * 10) / 10} A combined MCA`,
-        `Copper ${c.conductor} is rated ${amps} A at 75 °C (NEC 310.16), less than the units on this circuit need together.`,
+        `Copper ${c.conductor} is rated ${amps} A, less than the units on this circuit need together (${CONDUCTOR_NOTE}).`,
         ev,
       ),
     );
@@ -299,18 +315,18 @@ function pairMislabels(findings: Finding[]) {
 }
 
 /**
- * The same judgement call repeated across many circuits (nine reused 40 A
- * breakers each feeding fan coils rated 15 A MOCP) is one question for the
- * engineer, not nine findings. Merge them into one, listing every circuit,
- * and show that one finding on every unit it covers.
+ * The same question repeated across many circuits (on the Yavapai set, ten
+ * reused 40 A breakers each feeding fan coils rated 15 A MOCP) is one
+ * question for the engineer, not ten findings. Merge them into one, listing
+ * every circuit, and show that one finding on every unit it covers.
  */
 function mergeRepeats(findings: Finding[], rows: CoordinationRow[]): Finding[] {
   const groups = new Map<string, Finding[]>();
   for (const f of findings) {
     if (f.code !== 'shared_breaker_exceeds_mocp') continue;
-    const m = /one (\d+) A breaker feeds \d+ units rated (\d+) A MOCP/.exec(f.title);
+    const m = /\(rated (\d+) A MOCP\) on a shared (\d+) A breaker/.exec(f.title);
     if (!m) continue;
-    const k = `${m[1]}|${m[2]}`;
+    const k = `${m[2]}|${m[1]}`;
     groups.set(k, [...(groups.get(k) ?? []), f]);
   }
   const replaced = new Map<Finding, Finding>();
@@ -319,8 +335,10 @@ function mergeRepeats(findings: Finding[], rows: CoordinationRow[]): Finding[] {
     const [breaker, mocp] = k.split('|');
     const circuits = fs.map((f) => f.title.split(':')[0]!.replace(/^Panel /, ''));
     const head = fs[0]!;
-    head.title = `${fs.length} circuits: one ${breaker} A breaker each feeds several units rated ${mocp} A MOCP`;
-    head.detail = `${circuits.join('; ')}. Each breaker feeds a group of units whose nameplate allows at most ${mocp} A of overcurrent protection (NEC 440.22). Grouping can be acceptable where the manufacturer permits it; confirm that, or show individual protection at each unit. One question covers all ${fs.length} circuits.`;
+    const at = head.detail.lastIndexOf('(NEC ');
+    const cite = at >= 0 ? head.detail.slice(at + 1, -1) : '';
+    head.title = `Confirm the manufacturer's installation instructions allow these units on a shared ${breaker} A breaker (${fs.length} circuits; units rated ${mocp} A MOCP)`;
+    head.detail = `${circuits.join('; ')}. Each of these ${breaker} A breakers feeds a group of units whose nameplates list ${mocp} A MOCP. Shared circuits can be acceptable where the manufacturer's instructions allow them. Question for the engineer: do they, or should each unit get its own protection? One question covers all ${fs.length} circuits.${cite ? ` (${cite})` : ''}`;
     head.evidence = fs.flatMap((f) => f.evidence.slice(0, 1));
     for (const f of fs.slice(1)) replaced.set(f, head);
   }

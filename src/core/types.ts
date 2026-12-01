@@ -65,7 +65,8 @@ export type FindingCode =
   | 'conductor_undersized'
   | 'conductor_unknown'
   | 'shared_breaker_exceeds_mocp'
-  | 'possible_match';
+  | 'possible_match'
+  | 'no_panel_schedules';
 
 export interface Finding {
   id: string;

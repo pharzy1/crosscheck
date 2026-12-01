@@ -90,7 +90,7 @@ function findingRfi(f: Finding): Omit<Rfi, 'number'> | null {
     case 'shared_breaker_exceeds_mocp':
       return {
         key,
-        subject: `${f.title.split(':')[0]}: grouped units on a breaker above their MOCP`,
+        subject: `Shared breakers above the units' nameplate MOCP: confirm the manufacturer allows it`,
         references,
         question: `${f.detail} Please confirm.`,
         proposal: `Provide the manufacturer's grouping allowance, reduce the breaker, or add individual overcurrent protection at each unit.`,

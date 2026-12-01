@@ -32,6 +32,7 @@ test('parses the real schedules, including units rated without MCA', () => {
   assert.deepEqual([ck.breaker, ck.poles, ck.system.lineToLine], [110, 3, 208]);
 });
 
-test('missing columns say which ones', () => {
+// Rule test: hand-written input, not from a real document.
+test('rule test: missing columns say which ones', () => {
   assert.throws(() => parsePanelSchedules(parseCsv('Panel,Circuit\nAC1A,1\n')), (e: unknown) => e instanceof InputFormatError && /panel, system/.test(e.message));
 });

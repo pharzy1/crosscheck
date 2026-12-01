@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { ampacity, checkBreaker, checkSupply, parseSystem, phaseConductor } from '../src/core/electrical.ts';
 
+// Rule tests: hand-written values exercising the electrical rules, not taken from a real document.
+describe('rule tests (hand-written values)', () => {
 const W480 = parseSystem('480Y/277V 3PH 4W')!;
 const W208 = parseSystem('208Y/120V 3PH 4W')!;
 
@@ -46,4 +48,5 @@ test('breaker must sit between MCA and MOCP', () => {
   assert.equal(checkBreaker(50, 38.5, 50), 'ok');
   assert.equal(checkBreaker(60, 38.5, 50), 'exceeds_mocp');
   assert.equal(checkBreaker(15, 18, 25), 'below_mca');
+});
 });

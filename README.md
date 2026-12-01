@@ -25,7 +25,7 @@ Possible conflicts it reports, each confirmed on the sheets by hand:
 
 - a condensing-unit chassis rated 100 A MOCP on sheet M2.00, fed by a 110 A breaker on switchboard DPRA (E7.00)
 - two scheduled units with no circuit, and two circuits for units that aren't scheduled; Crosscheck pairs them as likely the same units under the wrong tags
-- ten reused 40 A breakers each feeding fan coils rated 15 A MOCP, raised as one question: confirm the manufacturer permits grouping
+- ten reused 40 A breakers each feeding fan coils rated 15 A MOCP, raised as one question: do the manufacturer's installation instructions allow these units on a shared breaker?
 - a tag typo on a panel schedule
 
 They are conflicts between documents to verify, not verdicts on the design: the engineer of record decides.
@@ -44,11 +44,12 @@ Real drawing sets lay schedules out every way imaginable, so pages the layout re
 | --- | --- |
 | Voltage | Nameplate to system: 460 V → 480 V, 200/208 V → 208 V, 115 V → 120 V, 277 V → 277 V; a 2-pole breaker on 208Y/120 V delivers 208 V. A 230 V-only unit on 208 V is flagged to confirm. |
 | Phase | Three-phase equipment needs a 3-pole breaker on a three-phase panel. |
-| Breaker | At most the nameplate MOCP (NEC 440.22), at least the MCA. Several units on one breaker: confirm the manufacturer allows it. |
-| Conductors | 75 °C copper ampacity (NEC Table 310.16) at least the MCA. |
+| Breaker | At most the nameplate MOCP, at least the MCA. Cited: NEC 440.22 and 110.3(B) for units the schedule describes as having a compressor (condensing units, heat pumps, rooftop units, chillers, packaged or DX units); NEC 110.3(B), installation per listing and labeling, for all others. Several units on one breaker above their MOCP is raised as a question: do the manufacturer's instructions allow it? |
+| Conductors | Copper ampacity from the 75 °C column of NEC Table 310.16, at least the MCA. This assumes 75 °C-rated terminations (see NEC 110.14(C)). **Not yet run on a real set:** the Yavapai panel schedules give no wire sizes. |
+| Missing panel schedules | If no circuit names a scheduled unit, one note says the equipment-to-circuit checks were skipped, instead of "no circuit" on every unit. |
 | Responsibility | Phrases such as "furnished and installed under Division 26"; *this Division* means the section's own division. |
 
-Verify code citations against the edition adopted for the project.
+Citations are pointers for a person to check, not statements of the code. Verify each against the edition adopted for the project.
 
 ## Development
 
@@ -57,12 +58,18 @@ Node 24 or later.
 ```
 npm install
 npm run dev
-npm test          # tests run on real public documents only
+npm test
 npm run eval
 npm run lint && npm run typecheck && npm run build
 ```
 
-`src/core` has no UI or network code. Test fixtures are word positions and hand transcriptions from the Yavapai County sheets, and pages from the Delcastle Technical High School HVAC renovation spec book (Delaware), both public bid documents.
+`src/core` has no UI or network code.
+
+**Tests (31).** No synthetic documents; every document-based test uses real public bid documents.
+
+- **16 tests on real documents:** word positions and a hand transcription of Yavapai sheets M2.00 and E7.00, and pages from the Delcastle Technical High School HVAC renovation spec book (Delaware).
+- **8 verifier tests:** hand-written model answers, right and wrong, checked against real document text (Yavapai page words for the AI table reader; a real Delcastle sentence for the spec-sentence reviewer).
+- **7 rule tests with hand-written values:** the electrical rules (6) and one input-format check (1). They test the rules, not any document.
 
 ## License
 

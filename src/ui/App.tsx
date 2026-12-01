@@ -369,6 +369,14 @@ export function App() {
             </div>
           </dl>
 
+          {a.coordination.findings
+            .filter((f) => f.code === 'no_panel_schedules')
+            .map((f) => (
+              <p key={f.id} className="banner banner-info" role="status">
+                <strong>{f.title}</strong> {f.detail}
+              </p>
+            ))}
+
           {diff && loaded?.previous && <Changes diff={diff} previousLabel={loaded.previous.label} />}
 
           <div className="tabs" role="tablist" aria-label="Views">
@@ -434,8 +442,9 @@ export function App() {
 
       <footer className="footer">
         <p>
-          Checks use 75 °C copper ampacity (NEC Table 310.16), breaker between nameplate MCA and MOCP (NEC 440.22), and nameplate-to-system voltage
-          matching. It flags possible conflicts to verify; the engineer of record decides. Example documents are public bid sets, hosted unchanged.
+          Checks compare the breaker with the nameplate MCA and MOCP (cited: NEC 440.22 for units with a compressor, 110.3(B) for all units), conductors with
+          the 75 °C column of NEC Table 310.16 (assumes 75 °C-rated terminations, 110.14(C)), and nameplate with system voltage. Verify every citation against the
+          adopted edition. It flags possible conflicts to verify; the engineer of record decides. Example documents are public bid sets, hosted unchanged.
         </p>
       </footer>
     </div>

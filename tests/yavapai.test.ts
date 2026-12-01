@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { analyze } from '../src/core/analyze.ts';
+import { hasCompressor } from '../src/core/electrical.ts';
 import { extractSchedules } from '../src/core/pdfTables.ts';
 import { canonicalTag, parseMechanicalSchedule, parsePanelSchedules } from '../src/core/schedules.ts';
 import { yavapaiLabels, yavapaiWords } from './real.ts';
@@ -66,12 +67,41 @@ test('the conflicts read the way an estimator would check them', () => {
   const f = analyze({ ...read(), specs: '' }).coordination.findings;
   const by = (tag: string) => f.find((x) => canonicalTag(x.tag) === tag)!;
   assert.match(by('CU-D2').title, /110 A exceeds its 100 A MOCP/);
-  // One question for the ten reused 40 A breakers, not ten findings.
-  assert.match(by('FC-A-3').title, /^10 circuits: one 40 A breaker each feeds several units rated 15 A MOCP/);
+  // One question for the ten reused 40 A breakers, not ten findings, worded as a question.
+  assert.match(by('FC-A-3').title, /^Confirm the manufacturer's installation instructions allow these units on a shared 40 A breaker \(10 circuits; units rated 15 A MOCP\)$/);
+  assert.equal(by('FC-A-3').severity, 'check');
   // A scheduled unit with no circuit and an unscheduled circuit of the same type are paired.
   assert.match(by('FC-D-8').detail, /may be FC-E-7 under the wrong tag/);
   assert.match(by('BCC-D-5').detail, /may be BCC-F-4 under the wrong tag/);
   assert.match(by('VFD-1').title, /DPRA circuit 20 "HEAT EXCHANGER EXHAUST\/SUPPLY FANS"/);
+});
+
+test('cites 440.22 only for units the schedule describes as having a compressor', () => {
+  const x = read();
+  const eq = parseMechanicalSchedule(x.mechanical);
+  const desc = (tag: string) => eq.find((e) => e.tag === tag)!;
+  // M2.00 lists the condensing units under "Variable Refrigerant Flow Condensing Unit" and the fan coils under "... Fan Coil".
+  assert.equal(hasCompressor(`${desc('CU-D2').description} ${desc('CU-D2').remarks}`), true);
+  assert.equal(hasCompressor(`${desc('FC-A-1').description} ${desc('FC-A-1').remarks}`), false);
+  assert.equal(hasCompressor(`${desc('BCC-A-1').description} ${desc('BCC-A-1').remarks}`), false);
+  const f = analyze({ ...x, specs: '' }).coordination.findings;
+  const cu = f.find((y) => y.tag === 'CU-D2')!;
+  assert.match(cu.detail, /\(NEC 440\.22 and 110\.3\(B\); verify against the adopted edition\)/);
+  const fc = f.find((y) => y.code === 'shared_breaker_exceeds_mocp')!;
+  assert.match(fc.detail, /\(NEC 110\.3\(B\); verify against the adopted edition\)$/);
+  assert.doesNotMatch(fc.detail, /440/);
+});
+
+test('with the panel schedule sheet left out, one note replaces "no circuit" on every unit', () => {
+  // Real words from sheet M2.00 only (page 4); sheet E7.00 (page 35) removed.
+  const mechOnly = yavapaiWords().filter((w) => w.page === 4);
+  const x = extractSchedules(mechOnly, 39);
+  assert.equal(x.panels.length, 1); // header row only
+  const f = analyze({ ...x, specs: '' }).coordination.findings;
+  assert.deepEqual(
+    f.map((y) => [y.code, y.severity, y.title]),
+    [['no_panel_schedules', 'info', 'No panel schedules found; equipment-to-circuit checks skipped.']],
+  );
 });
 
 test('every row keeps the sheet and the box it came from', () => {
