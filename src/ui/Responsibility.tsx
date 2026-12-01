@@ -1,6 +1,6 @@
 import { affectedEquipment } from '../core/rfi.ts';
-import { ITEMS } from '../core/specs.ts';
-import type { Division, Equipment, ResponsibilityCell, ResponsibilityStatus, Role, UnclearSentence } from '../core/types.ts';
+import { NOTE_ITEMS } from '../core/drawingNotes.ts';
+import type { Division, Equipment, ResponsibilityCell, ResponsibilityClaim, ResponsibilityStatus, Role, UnclearSentence, UndefinedParty } from '../core/types.ts';
 import type { Reading } from '../llm/request.ts';
 import { Quote } from './Evidence.tsx';
 
@@ -9,7 +9,7 @@ const ROLE_LABEL: Record<Role, string> = { furnish: 'Furnish', install: 'Install
 
 export const STATUS_LABEL: Record<ResponsibilityStatus, string> = {
   consistent: 'Agrees',
-  'single-source': 'One section',
+  'single-source': 'One source',
   gap: 'Gap',
   overlap: 'Overlap',
   conflict: 'Conflict',
@@ -17,6 +17,13 @@ export const STATUS_LABEL: Record<ResponsibilityStatus, string> = {
 
 export function divisionName(d: Division): string {
   return d === 'others' ? 'Others' : `Div ${d}`;
+}
+
+/** The party as a person would say it: "Div 26", or the words on the sheet for anyone else ("Fan coil manufacturer"). */
+export function partyName(c: ResponsibilityClaim): string {
+  if (c.party !== 'others' || !c.partyLabel) return divisionName(c.party);
+  const t = c.partyLabel.toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 export const cellKey = (c: { item: string; role: Role }) => `${c.item}#${c.role}`;
@@ -32,13 +39,13 @@ export function ResponsibilityMatrix({
   selected: string | null;
   onSelect: (key: string) => void;
 }) {
-  const items = ITEMS.map((i) => i.item).filter((item) => cells.some((c) => c.item === item));
+  const items = NOTE_ITEMS.map((i) => i.item).filter((item) => cells.some((c) => c.item === item));
   const at = (item: string, role: Role) => cells.find((c) => c.item === item && c.role === role);
   return (
     <section className="panel" aria-labelledby="resp-h">
       <div className="panel-head">
         <h2 id="resp-h">Who furnishes, installs and wires it</h2>
-        <span className="hint">Read from Divisions 23, 26 and 28 of the spec book</span>
+        <span className="hint">Read from the specifications and from the notes on the drawings. Gaps and overlaps are candidate RFIs to confirm.</span>
       </div>
       <div className="table-scroll">
         <table className="resp">
@@ -70,7 +77,7 @@ export function ResponsibilityMatrix({
                         </td>
                       );
                     }
-                    const parties = [...new Set(c.claims.map((x) => x.party))];
+                    const parties = [...new Set(c.claims.map(partyName))];
                     return (
                       <td key={role}>
                         <button
@@ -80,7 +87,7 @@ export function ResponsibilityMatrix({
                           onClick={() => onSelect(cellKey(c))}
                         >
                           <span className="resp-status">{STATUS_LABEL[c.status]}</span>
-                          <span className="resp-party">{parties.map(divisionName).join(' vs ')}</span>
+                          <span className="resp-party">{parties.length ? parties.join(' vs ') : 'No trade named'}</span>
                         </button>
                       </td>
                     );
@@ -95,7 +102,7 @@ export function ResponsibilityMatrix({
   );
 }
 
-export function CellDetail({ cell, equipment }: { cell: ResponsibilityCell; equipment: Equipment[] }) {
+export function CellDetail({ cell, equipment, onShowClaim }: { cell: ResponsibilityCell; equipment: Equipment[]; onShowClaim?: (c: ResponsibilityClaim) => void }) {
   const affected = affectedEquipment(cell.item, equipment);
   return (
     <div className="detail">
@@ -115,12 +122,18 @@ export function CellDetail({ cell, equipment }: { cell: ResponsibilityCell; equi
         {cell.claims.map((c, i) => (
           <figure key={i} className="source">
             <figcaption>
-              <span className="eyebrow">Says {divisionName(c.party)}</span>
+              <span className="eyebrow">Says {partyName(c)}</span>
               <span className="source-doc">{c.source.document}</span>
               <span className="source-loc">{c.source.location}</span>
             </figcaption>
-            <Quote text={c.source.text} marks={[c.phrase]} />
+            <Quote text={c.source.text} marks={c.at ? c.at.quotes.filter((q) => q.label !== 'sentence' && q.box.page === c.at!.page && c.source.text.includes(q.text)).map((q) => q.text) : [c.phrase]} />
+            {c.at?.implied && <p className="hint">Party implied: {c.at.implied}.</p>}
             {c.qualifier && <p className="hint">Qualified: “{c.qualifier}”</p>}
+            {c.at && onShowClaim && (
+              <button type="button" className="btn btn-small sheet-link" onClick={() => onShowClaim(c)}>
+                View on the drawing
+              </button>
+            )}
           </figure>
         ))}
       </div>
@@ -212,5 +225,36 @@ function ReadingView({ reading }: { reading: Reading }) {
       {reading.claims.map((c) => `${ROLE_LABEL[c.role].toLowerCase()} by ${divisionName(c.party)}`).join(', ')}.
       <p className="hint">{reading.rationale}</p>
     </div>
+  );
+}
+
+/** Trades the drawing notes name but never assign any work to. */
+export function UndefinedParties({ parties, onShow }: { parties: UndefinedParty[]; onShow?: (u: UndefinedParty) => void }) {
+  if (parties.length === 0) return null;
+  return (
+    <section className="panel" aria-labelledby="parties-h">
+      <div className="panel-head">
+        <h2 id="parties-h">Named, but scope not defined</h2>
+        <span className="hint">A trade the notes mention that no note, schedule or section gives any work to. Candidate RFIs to confirm.</span>
+      </div>
+      <ul className="queue">
+        {parties.map((u) => (
+          <li key={u.name} className="queue-item">
+            <p className="eyebrow">
+              {u.name} · Sheet {u.sheet}, p. {u.quote.box.page}
+              {u.items.length > 0 && ` · in a note about ${u.items.join(', ').toLowerCase()}`}
+            </p>
+            <Quote text={u.sentence} marks={[u.quote.text]} />
+            {onShow && (
+              <div className="queue-actions">
+                <button type="button" className="btn btn-small" onClick={() => onShow(u)}>
+                  View on the drawing
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

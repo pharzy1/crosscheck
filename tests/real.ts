@@ -9,4 +9,6 @@ const fixture = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.me
 
 export const yavapaiWords = () => JSON.parse(fixture('yavapai-schedules.words.json')) as Word[];
 export const yavapaiLabels = () => ({ mechanical: parseCsv(fixture('yavapai-mechanical-labels.csv')), panels: parseCsv(fixture('yavapai-panel-labels.csv')) });
+/** Yavapai sheets M0.00 (page 2), M2.00 (4), E0.00 (24) and E6.00 (34): general notes, schedule remarks and Division 26 sheet specifications. */
+export const yavapaiNoteWords = () => JSON.parse(fixture('yavapai-notes.words.json')) as Word[];
 export const delcastleSpecPages = () => fixture('delcastle-spec-pages.txt');

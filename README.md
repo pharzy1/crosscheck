@@ -30,6 +30,15 @@ Possible conflicts it reports, each confirmed on the sheets by hand:
 
 They are conflicts between documents to verify, not verdicts on the design: the engineer of record decides.
 
+## Who does what, from the drawing notes
+
+Yavapai has no project manual, but its sheets say who does what. Crosscheck reads those notes and builds the responsibility grid from them, every cell linked to its quoted phrase and its box on the sheet. Candidate RFIs it raises there, for a person to confirm on the sheets:
+
+- **Duct smoke detectors, install:** sheet M0.00 note 26 says the mechanical contractor mounts them; sheet E6.00 note 2 tells the electrical side to provide them.
+- **Thermostats, wire:** M2.00 says the fan coil manufacturer furnishes them and E0.00 says they are installed under Division 26, but no note says who wires them (E0.00 gives "high and low voltage control wiring" to Division 26, which may cover it).
+- **Motor starters, wire:** M2.00 asks for factory motor starters; no note says who wires them.
+- **Fire alarm contractor:** named on E6.00 ("coordinate with fire alarm contractor") but given no scope anywhere in the set.
+
 ## How it reads drawings
 
 CAD exports keep every piece of text at its position on the sheet. The **layout reader** rebuilds schedules from that geometry: column tables, two-sided panelboards, switchboards, MCA/MOCP listed per chassis, several units on one breaker, rotated sheets, text stored one character at a time. Every value keeps its page and box.
@@ -47,7 +56,7 @@ Real drawing sets lay schedules out every way imaginable, so pages the layout re
 | Breaker | At most the nameplate MOCP, at least the MCA. Cited: NEC 440.22 and 110.3(B) for units the schedule describes as having a compressor (condensing units, heat pumps, rooftop units, chillers, packaged or DX units); NEC 110.3(B), installation per listing and labeling, for all others. Several units on one breaker above their MOCP is raised as a question: do the manufacturer's instructions allow it? |
 | Conductors | Copper ampacity from the 75 °C column of NEC Table 310.16, at least the MCA. This assumes 75 °C-rated terminations (see NEC 110.14(C)). **Not yet run on a real set:** the Yavapai panel schedules give no wire sizes. |
 | Missing panel schedules | If no circuit names a scheduled unit, one note says the equipment-to-circuit checks were skipped, instead of "no circuit" on every unit. |
-| Responsibility | Phrases such as "furnished and installed under Division 26"; *this Division* means the section's own division. |
+| Responsibility | From the specifications and from the notes on the drawings (general notes, sheet specifications, schedule remarks). Every claim quotes the sheet: the item, the role ("SUPPLIED AND WIRED") and the party ("BY THE ELECTRICAL CONTRACTOR") are phrases rebuilt from the PDF's words, each with its box. An imperative with no party ("PROVIDE DUCT SMOKE DETECTORS…") takes the sheet's discipline or Division heading as the party and says so. Flags, all as candidate RFIs: a role two notes give to different trades (overlap); a role no note names anyone for (gap); a trade the notes name but never give work to. |
 
 Citations are pointers for a person to check, not statements of the code. Verify each against the edition adopted for the project.
 
@@ -65,9 +74,9 @@ npm run lint && npm run typecheck && npm run build
 
 `src/core` has no UI or network code.
 
-**Tests (31).** No synthetic documents; every document-based test uses real public bid documents.
+**Tests (36).** No synthetic documents; every document-based test uses real public bid documents.
 
-- **16 tests on real documents:** word positions and a hand transcription of Yavapai sheets M2.00 and E7.00, and pages from the Delcastle Technical High School HVAC renovation spec book (Delaware).
+- **21 tests on real documents:** word positions and a hand transcription of Yavapai sheets M2.00 and E7.00; the general notes, schedule remarks and Division 26 sheet specifications on Yavapai sheets M0.00, M2.00, E0.00 and E6.00; and pages from the Delcastle Technical High School HVAC renovation spec book (Delaware).
 - **8 verifier tests:** hand-written model answers, right and wrong, checked against real document text (Yavapai page words for the AI table reader; a real Delcastle sentence for the spec-sentence reviewer).
 - **7 rule tests with hand-written values:** the electrical rules (6) and one input-format check (1). They test the rules, not any document.
 

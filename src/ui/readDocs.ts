@@ -1,5 +1,7 @@
 import type { BidSet } from '../core/analyze.ts';
 import { InputFormatError, parseCsv } from '../core/csv.ts';
+import { readDrawingNotes } from '../core/drawingNotes.ts';
+import type { ResponsibilityClaim, UndefinedParty } from '../core/types.ts';
 import { pagePrompt, pageWordList, schedulePages, verifyReading, type PageReading, type Rejected } from '../core/aiTables.ts';
 import { extractSchedules, MECH_HEADER, PANEL_HEADER, specTextFrom, type FoundTable, type Provenance, type Word } from '../core/pdfTables.ts';
 import { parseMechanicalSchedule, parsePanelSchedules } from '../core/schedules.ts';
@@ -77,6 +79,8 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
   const tables: ReadResult['tables'] = [];
   const notes: string[] = [];
   const ai: ReadResult['ai'] = { pages: [], rejected: [], off: null };
+  const noteClaims: ResponsibilityClaim[] = [];
+  const undefinedParties: UndefinedParty[] = [];
 
   for (const f of drawings) {
     if (isPdf(f)) {
@@ -84,6 +88,10 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
       const words = await pdfWords(doc);
       const x = extractSchedules(words, doc.numPages);
       const index = pdfs.push({ name: f.name, doc }) - 1;
+      // Responsibility language on the sheets themselves: general notes, sheet specifications, schedule remarks.
+      const onSheets = readDrawingNotes(words, doc.numPages);
+      noteClaims.push(...onSheets.claims.map((c) => ({ ...c, at: c.at ? { ...c.at, doc: index } : undefined })));
+      undefinedParties.push(...onSheets.undefinedParties);
       mechanical.push(...x.mechanical.slice(1));
       panels.push(...x.panels.slice(1));
       for (const [k, p] of Object.entries(x.provenance)) provenance[k] = { ...p, doc: index };
@@ -135,7 +143,7 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
   if (mechanical.length === 0) throw new InputFormatError((ai.off && ai.pages.length === 0 ? `${ai.off} ` : '') + (notes[0] ?? 'No mechanical equipment schedule found. Add the mechanical drawings or an equipment schedule file.'));
   if (panels.length === 0) throw new InputFormatError((ai.off && ai.pages.length === 0 ? `${ai.off} ` : '') + (notes[0] ?? 'No panel schedules found. Add the electrical drawings or a panel schedule file.'));
   return {
-    set: { mechanical: [MECH_HEADER, ...mechanical], panels: [PANEL_HEADER, ...panels], specs: specText },
+    set: { mechanical: [MECH_HEADER, ...mechanical], panels: [PANEL_HEADER, ...panels], specs: specText, noteClaims, undefinedParties },
     pdfs,
     provenance,
     tables,

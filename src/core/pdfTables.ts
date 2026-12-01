@@ -125,7 +125,7 @@ const num = (s: string) => {
 };
 
 /** The sheet number in the title block: bottom-right, e.g. "M2.00" or "E-602". */
-function sheetOf(pageWords: Word[]): string {
+export function sheetOf(pageWords: Word[]): string {
   if (pageWords.length === 0) return '';
   const W = Math.max(...pageWords.map((w) => w.x1));
   const H = Math.max(...pageWords.map((w) => w.bottom));

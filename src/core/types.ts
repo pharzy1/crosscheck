@@ -101,6 +101,37 @@ export interface ResponsibilityClaim {
   /** The words in the sentence that make the claim, e.g. "furnished and installed by Division 26". */
   phrase: string;
   source: SourceRef;
+  /** For claims read from drawing notes: the party as written ("FAN COIL MANUFACTURER"). */
+  partyLabel?: string;
+  /** For claims read from drawing notes: where each quoted phrase sits on the sheet. */
+  at?: ClaimLocation;
+}
+
+/** A quoted phrase on a drawing sheet: its exact text and its box, in PDF points from the top-left. */
+export interface SheetQuote {
+  label: 'item' | 'role' | 'party' | 'sentence';
+  text: string;
+  box: { page: number; x0: number; x1: number; top: number; bottom: number };
+}
+
+export interface ClaimLocation {
+  page: number;
+  sheet: string;
+  quotes: SheetQuote[];
+  /** Set when the party isn't named in the sentence but implied by the sheet, e.g. "imperative on electrical sheet E6.00". */
+  implied: string | null;
+  /** Which of the loaded PDFs the sheet is in (set by the app when several are loaded). */
+  doc?: number;
+}
+
+/** A trade named in the notes ("FIRE ALARM CONTRACTOR") that no note assigns any work to. */
+export interface UndefinedParty {
+  name: string;
+  quote: SheetQuote;
+  sheet: string;
+  sentence: string;
+  /** Interface items mentioned in the same note, if any. */
+  items: string[];
 }
 
 export type ResponsibilityStatus = 'consistent' | 'single-source' | 'gap' | 'overlap' | 'conflict';

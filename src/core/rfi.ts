@@ -1,5 +1,5 @@
 import { canonicalTag } from './schedules.ts';
-import type { Equipment, Finding, ResponsibilityCell, ResponsibilityStatus, UnclearSentence } from './types.ts';
+import type { Equipment, Finding, ResponsibilityCell, ResponsibilityStatus, UndefinedParty, UnclearSentence } from './types.ts';
 
 export const findingKey = (f: Pick<Finding, 'tag' | 'code'>) => `finding:${canonicalTag(f.tag)}:${f.code}`;
 export const scopeKey = (item: string, status: ResponsibilityStatus) => `scope:${item}:${status}`;
@@ -122,11 +122,22 @@ function cellRfi(cells: ResponsibilityCell[], equipment: Equipment[]): Omit<Rfi,
   const scope = affected.length > 0 ? ` This affects ${affected.length} scheduled units: ${affected.map((e) => e.tag).join(', ')}.` : '';
   const sources = [...new Map(cells.flatMap((c) => c.claims).map((c) => [c.source.text, c.source])).values()];
   const quotes = sources.map((s) => `${s.document} (${s.location}): “${s.text}”`).join(' ');
+  if (sources.length === 0) {
+    // A role no document names anyone for: the cell's summary already cites where the item is required.
+    return {
+      key: scopeKey(cell.item, cell.status),
+      subject: `${cell.item}: no trade named to ${roles} (candidate RFI)`,
+      references: [],
+      question: `${cell.summary.replace(/^Candidate RFI: /, '')}${scope} Please confirm which trade ${roles}s ${cell.item.toLowerCase()}.`,
+      proposal: `Name the responsible trade in a general note or the specifications.`,
+      bidNote: `Assume nobody else carries it: either include it and say so, or exclude it in writing.`,
+    };
+  }
   return {
     key: scopeKey(cell.item, cell.status),
     subject: `${cell.item}: ${cell.status === 'overlap' ? 'assigned to two divisions' : cell.status === 'gap' ? 'not assigned to any division' : 'conflicting responsibility'} (${roles})`,
     references: refs(sources),
-    question: `The specifications disagree on who will ${roles} ${cell.item.toLowerCase()}. ${quotes}${scope} Please confirm which division carries this scope.`,
+    question: `The documents disagree on who will ${roles} ${cell.item.toLowerCase()}. ${quotes}${scope} Please confirm which trade carries this scope.`,
     proposal: `Revise one section so both read the same, for example by adding the item to a responsibility matrix in Section 23 05 00 and Section 26 05 00.`,
     bidNote:
       cell.status === 'overlap'
@@ -155,7 +166,7 @@ function unclearRfi(u: UnclearSentence, cells: ResponsibilityCell[]): Omit<Rfi, 
 }
 
 /** One pre-bid RFI per actionable finding, responsibility disagreement and unclear sentence, numbered in order. */
-export function draftRfis(findings: Finding[], cells: ResponsibilityCell[], equipment: Equipment[], unclear: UnclearSentence[] = []): Rfi[] {
+export function draftRfis(findings: Finding[], cells: ResponsibilityCell[], equipment: Equipment[], unclear: UnclearSentence[] = [], undefinedParties: UndefinedParty[] = []): Rfi[] {
   const disputed = new Map<string, ResponsibilityCell[]>();
   for (const c of cells) {
     if (c.status !== 'gap' && c.status !== 'overlap' && c.status !== 'conflict') continue;
@@ -165,6 +176,14 @@ export function draftRfis(findings: Finding[], cells: ResponsibilityCell[], equi
   const drafts = [
     ...[...disputed.values()].map((group) => cellRfi(group, equipment)),
     ...unclear.map((u) => unclearRfi(u, cells)),
+    ...undefinedParties.map((u) => ({
+      key: `party:${u.name}`,
+      subject: `${u.name.toLowerCase().replace(/^./, (c) => c.toUpperCase())}: named, scope not defined (candidate RFI)`,
+      references: [`Sheet ${u.sheet}, p. ${u.quote.box.page}`],
+      question: `Sheet ${u.sheet} says: “${u.sentence}” No other note or schedule in the set says what the ${u.name.toLowerCase()} furnishes, installs or wires${u.items.length ? `, including ${u.items.join(', ').toLowerCase()}` : ''}. Please confirm the ${u.name.toLowerCase()}'s scope and whether it is part of this contract.`,
+      proposal: `Define the ${u.name.toLowerCase()}'s scope, or state that it is by others under a separate contract.`,
+      bidNote: `Exclude work by the ${u.name.toLowerCase()} in writing unless the answer puts it in your scope.`,
+    })),
     ...findings.filter((f) => f.severity !== 'info').map(findingRfi),
   ].filter((r): r is Omit<Rfi, 'number'> => r !== null);
   return drafts.map((r, i) => ({ number: `RFI-${String(i + 1).padStart(3, '0')}`, ...r }));

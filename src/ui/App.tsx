@@ -3,13 +3,13 @@ import { analyze, type Analysis, type BidSet } from '../core/analyze.ts';
 import { InputFormatError } from '../core/csv.ts';
 import { diffAnalyses } from '../core/diff.ts';
 import { scopeLetter, type Carry, type Trade } from '../core/scope.ts';
-import type { ResponsibilityClaim, UnclearSentence } from '../core/types.ts';
+import type { ResponsibilityClaim, UndefinedParty, UnclearSentence } from '../core/types.ts';
 import { XlsxError } from '../core/xlsx.ts';
 import { buildRequest, type Reading } from '../llm/request.ts';
 import { Changes } from './Changes.tsx';
 import { CoordinationTable, RowDetail } from './Coordination.tsx';
 import { Report } from './Report.tsx';
-import { CellDetail, cellKey, ResponsibilityMatrix, unclearKey, UnclearList, type ReviewState } from './Responsibility.tsx';
+import { CellDetail, cellKey, ResponsibilityMatrix, UndefinedParties, unclearKey, UnclearList, type ReviewState } from './Responsibility.tsx';
 import { RfiList } from './Rfis.tsx';
 import { ScopeLetterView } from './ScopeLetter.tsx';
 import { SheetViewer, type SheetView } from './SheetViewer.tsx';
@@ -130,7 +130,7 @@ export function App() {
   }, [a, loaded]);
 
   const letter = useMemo(
-    () => (a ? scopeLetter(trade, a.cells, a.unclear, a.coordination.findings, a.rfis, a.equipment, choices) : null),
+    () => (a ? scopeLetter(trade, a.cells.filter((c) => c.claims.length > 0), a.unclear, a.coordination.findings, a.rfis, a.equipment, choices) : null),
     [a, trade, choices],
   );
 
@@ -192,6 +192,32 @@ export function App() {
     setSheetView({ doc: src.doc, docName: src.name, prov, focus, label });
   }
 
+  /** Open the sheet a drawing-note claim came from, with its item, role and party phrases outlined. */
+  function showClaim(c: ResponsibilityClaim) {
+    if (!c.at || !loaded?.read) return;
+    const src = loaded.read.pdfs[c.at.doc ?? 0];
+    if (!src) return;
+    const box = (label: string) => c.at!.quotes.find((q) => q.label === label)?.box;
+    const fields: Record<string, NonNullable<ReturnType<typeof box>>> = {};
+    for (const [label, name] of [['item', 'Item'], ['role', 'Role'], ['party', 'Party']] as const) {
+      const b = box(label);
+      if (b && b.page === c.at.page) fields[name] = b;
+    }
+    setSheetView({
+      doc: src.doc,
+      docName: src.name,
+      prov: { sheet: c.at.sheet, page: c.at.page, row: box('sentence')!, fields },
+      focus: ['Item', 'Role', 'Party'],
+      label: `${c.item}: ${c.role} (${c.source.location})`,
+    });
+  }
+
+  function showParty(u: UndefinedParty) {
+    const src = loaded?.read?.pdfs[0];
+    if (!src) return;
+    setSheetView({ doc: src.doc, docName: src.name, prov: { sheet: u.sheet, page: u.quote.box.page, row: u.quote.box, fields: { Named: u.quote.box } }, focus: ['Named'], label: `${u.name}: named, scope not defined` });
+  }
+
   async function ask(u: UnclearSentence) {
     const key = unclearKey(u);
     setReviews((r) => ({ ...r, [key]: { state: 'loading' } }));
@@ -223,7 +249,7 @@ export function App() {
   const tabs: [Tab, string][] = a
     ? [
         ['coordination', `Schedules (${a.coordination.findings.length})`],
-        ['responsibility', `Responsibility (${disputed.length + a.unclear.length})`],
+        ['responsibility', `Responsibility (${disputed.length + a.unclear.length + a.undefinedParties.length})`],
         ['scope', 'Scope letter'],
         ['rfis', `RFIs (${a.rfis.length})`],
       ]
@@ -415,10 +441,15 @@ export function App() {
                 <div className="workspace">
                   <ResponsibilityMatrix cells={a.cells} equipment={a.equipment} selected={cellId} onSelect={setSelectedCell} />
                   <aside className="detail-panel" aria-label="Spec language">
-                    {cell ? <CellDetail cell={cell} equipment={a.equipment} /> : <p className="muted">Select a cell to see the spec language.</p>}
+                    {cell ? (
+                      <CellDetail cell={cell} equipment={a.equipment} onShowClaim={loaded?.read ? showClaim : undefined} />
+                    ) : (
+                      <p className="muted">Select a cell to see the language it rests on.</p>
+                    )}
                   </aside>
                 </div>
               )}
+              <UndefinedParties parties={a.undefinedParties} onShow={loaded?.read ? showParty : undefined} />
               <UnclearList unclear={a.unclear} reviews={reviews} onAsk={ask} onAccept={accept} onDismiss={dismiss} />
             </div>
           )}
