@@ -131,25 +131,31 @@ for (const name of sets) {
   // Panel schedules.
   const truthCk = parsePanelSchedules(parseCsv(readFileSync(labelP, 'utf8')));
   const gotCk = parsePanelSchedules(ai.panels);
-  const key = (c: { panel: string; description: string }) => `${c.panel}|${c.description.replace(/\s+/g, '').toUpperCase()}`;
+  // Matched by panel and lowest circuit number: descriptions repeat within a panel (SHUNT TRIP RELAY, WATER HEATER),
+  // and a multi-pole circuit read as "1" instead of "1-3-5" still pairs with its row, then loses the circuit-number point.
+  const firstNo = (c: string) => Math.min(...c.split(/[-,\s]+/).filter(Boolean).map(Number));
+  const key = (c: { panel: string; circuit: string }) => `${c.panel}|${firstNo(c.circuit)}`;
+  const desc = (s: string) => s.replace(/\s+/g, '').toUpperCase();
   const gotByKey = new Map(gotCk.map((c) => [key(c), c]));
   let ckFound = 0;
-  const ckField = { breaker: 0, poles: 0, circuit: 0 };
+  const ckField = { description: 0, breaker: 0, poles: 0, circuit: 0 };
+  const isSpare = (c: { description: string }) => /^(SPARE|SPACE)$/i.test(c.description.trim());
   for (const t of truthCk) {
     const g = gotByKey.get(key(t));
     if (!g) {
-      misses.push(`P: missed ${t.panel} ${t.circuit} ${t.description}`);
+      misses.push(`P: missed ${t.panel} ${t.circuit} ${t.description}${isSpare(t) ? ' (the prompt says to skip SPARE and SPACE rows)' : ''}`);
       continue;
     }
     ckFound++;
-    if (g.breaker === t.breaker) ckField.breaker++;
-    if (g.poles === t.poles) ckField.poles++;
-    if (g.circuit.replace(/,/g, '-') === t.circuit) ckField.circuit++;
-    if (g.breaker !== t.breaker || g.poles !== t.poles) misses.push(`P: ${t.panel} ${t.description} got ${g.breaker} A/${g.poles}P, expected ${t.breaker} A/${t.poles}P`);
+    const ok = { description: desc(g.description) === desc(t.description), breaker: g.breaker === t.breaker, poles: g.poles === t.poles, circuit: g.circuit.replace(/,/g, '-') === t.circuit };
+    for (const k of Object.keys(ckField) as (keyof typeof ckField)[]) if (ok[k]) ckField[k]++;
+    if (!ok.description || !ok.breaker || !ok.poles) misses.push(`P: ${t.panel} ${t.circuit} got "${g.description}" ${g.breaker} A/${g.poles}P, expected "${t.description}" ${t.breaker} A/${t.poles}P`);
+    if (!ok.circuit) misses.push(`P: ${t.panel} circuit number got ${g.circuit}, expected ${t.circuit}`);
   }
   const extraCk = gotCk.filter((g) => !truthCk.some((t) => key(t) === key(g)));
-  console.log(`Panel schedules:`);
-  console.log(`  circuits ${ckFound}/${truthCk.length} found; breaker ${ckField.breaker}, poles ${ckField.poles}, circuit number ${ckField.circuit} of ${ckFound}; ${extraCk.length} extra`);
+  const spares = truthCk.filter(isSpare).length;
+  console.log(`Panel schedules (matched by panel and first circuit number):`);
+  console.log(`  circuits ${ckFound}/${truthCk.length} found (${ckFound}/${truthCk.length - spares} not counting ${spares} SPARE/SPACE rows, which the prompt says to skip); description ${ckField.description}, breaker ${ckField.breaker}, poles ${ckField.poles}, full circuit number ${ckField.circuit} of ${ckFound}; ${extraCk.length} extra`);
 
   // Electrical connection schedule: the reader returns these as equipment rows; scored on the columns its schema has.
   let connTruth: string[][] = [];
@@ -193,16 +199,21 @@ for (const name of sets) {
   console.log(`Findings (equipment vs panel schedules): ${[...tf].filter((x) => af.has(x)).length}/${tf.size} reproduced, ${[...af].filter((x) => !tf.has(x)).length} not in the labelled answer`);
   if (connTruth.length) {
     const H = connTruth[0]!;
-    const asConn = (rows: string[][]) => [CONN_HEADER, ...rows.map((r) => CONN_HEADER.map((h) => (H.includes(h) ? r[H.indexOf(h)]! : '')))];
+    // The reader's schema has no E6.00 circuit field, so the like-for-like answer blanks the labels' Circuit column too.
+    const asConn = (rows: string[][], keep: (h: string) => boolean) => [CONN_HEADER, ...rows.map((r) => CONN_HEADER.map((h) => (H.includes(h) && keep(h) ? r[H.indexOf(h)]! : '')))];
     const aiAsConn = [CONN_HEADER, ...aiConn.map((r) => CONN_HEADER.map((h) => ({ Tag: r[0], Description: r[1], Location: r[2], MCA: r[5], MOCP: r[6], Voltage: r[3], Phases: r[4], 'Disc/Fuse/Poles': r[8], Sheet: r[9] } as Record<string, string | undefined>)[h] ?? ''))];
-    const truthX = crossCheck({ mechanical: parseCsv(readFileSync(labelM, 'utf8')), panels: parseCsv(readFileSync(labelP, 'utf8')), connections: asConn(connTruth.slice(1)) }).filter((f) => f.severity !== 'info');
+    const labelX = (keep: (h: string) => boolean) => crossCheck({ mechanical: parseCsv(readFileSync(labelM, 'utf8')), panels: parseCsv(readFileSync(labelP, 'utf8')), connections: asConn(connTruth.slice(1), keep) }).filter((f) => f.severity !== 'info');
     const aiX = crossCheck({ mechanical: ai.mechanical, panels: ai.panels, connections: aiAsConn }).filter((f) => f.severity !== 'info');
     const xk = (f: { code: string; tags: string[] }) => `${f.code} ${f.tags.map(canonicalTag).sort().join(',')}`;
-    const tx = new Set(truthX.map(xk));
+    const tx = new Set(labelX((h) => h !== 'Circuit').map(xk));
+    const full = new Set(labelX(() => true).map(xk));
     const ax = new Set(aiX.map(xk));
-    console.log(`Findings (three schedules, without circuit numbers on either side): ${[...tx].filter((x) => ax.has(x)).length}/${tx.size} reproduced, ${[...ax].filter((x) => !tx.has(x)).length} not in the labelled answer`);
+    console.log(`Findings (three schedules, E6.00 circuit numbers left out on both sides): ${[...tx].filter((x) => ax.has(x)).length}/${tx.size} reproduced, ${[...ax].filter((x) => !tx.has(x)).length} not in the labelled answer`);
+    const needCkt = [...full].filter((x) => !tx.has(x));
+    console.log(`  out of reach of this reader: ${needCkt.length} of the ${full.size} findings from the full labels need E6.00's Circuit column, which the reader's schema has no field for`);
+    for (const x of [...tx].filter((x) => !ax.has(x))) misses.push(`X: finding not reproduced: ${x}`);
   }
-  console.log(`Differences from the labels (first 25 of ${misses.length}):`);
-  for (const m of misses.slice(0, 25)) console.log(`  - ${m}`);
+  console.log(`Differences from the labels (${misses.length}):`);
+  for (const m of misses) console.log(`  - ${m}`);
 }
 console.log(`\nTotal this run: ${tokensAll.input} input + ${tokensAll.output} output tokens, $${spent.toFixed(2)}`);

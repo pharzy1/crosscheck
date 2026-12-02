@@ -83,3 +83,79 @@ first circuit number's word ID; the verifier checks that a word sits in the righ
   "without circuit numbers on either side", which is not what the code does. The 5 findings that need no circuit number all reproduce.
 
 Rejected cells: 0. Column unverified: 0. Label errors: none found.
+
+## Re-scored from the cache after fixing the scorer (2026-12-02, $0.00, no model calls)
+
+Two scorer fixes in `scripts/eval-ai.ts`; prompt, verifier, labels and the cached model responses unchanged:
+- Panel circuits are matched by panel and first circuit number, not by description (descriptions repeat within a panel).
+  Description is now scored as a field, the circuit number is scored as the full number, and SPARE/SPACE rows are counted apart.
+- The three-schedule comparison blanks E6.00's Circuit column on the label side as well, and reports separately how many
+  findings from the full labels need that column. All differences are printed, not the first 25.
+
+```
+.env.local not found. Continuing without it.
+
+=== yavapai-fair-street: 39 sheets, 5 sent to the model (4, 24, 25, 34, 35)
+Usage this run: 0 input + 0 output tokens = $0.00 at $4/$20 per million (cached pages free)
+  p.4 M2.00: model returned 72 equipment rows, 0 circuits; kept 72 + 0; rejected 0; column unverified 0; usage 23883 in / 9008 out (cached, not billed this run)
+  p.24 E0.00: model returned 0 equipment rows, 0 circuits; kept 0 + 0; rejected 0; column unverified 0; usage 48989 in / 18 out (cached, not billed this run)
+  p.25 E0.01: model returned 0 equipment rows, 0 circuits; kept 0 + 0; rejected 0; column unverified 0; usage 13808 in / 18 out (cached, not billed this run)
+  p.34 E6.00: model returned 71 equipment rows, 0 circuits; kept 71 + 0; rejected 0; column unverified 0; usage 29764 in / 9168 out (cached, not billed this run)
+  p.35 E7.00: model returned 0 equipment rows, 69 circuits; kept 0 + 69; rejected 0; column unverified 0; usage 20888 in / 6527 out (cached, not billed this run)
+Layout reader for comparison: 72 units, 88 circuits
+Rejected cells: 0
+Mechanical equipment schedule (M2.00):
+  units 72/72 found, 72/72 all fields correct; volts 72, phase 72, MCA 72, MOCP 72 of 72; 0 extra
+Panel schedules (matched by panel and first circuit number):
+  circuits 69/87 found (69/69 not counting 18 SPARE/SPACE rows, which the prompt says to skip); description 69, breaker 69, poles 69, full circuit number 46 of 69; 0 extra
+Electrical connection schedule (E6.00):
+  rows 71/71 found; Description 71, Location 71, Voltage 71, Phases 71, MCA 71, MOCP 71, Disc/Fuse/Poles 71 of 71; 0 extra
+  not scored (no field in the reader's schema): VA, HP, kVA, Conduit, Wire, Circuit, Notes
+Findings (equipment vs panel schedules): 8/8 reproduced, 0 not in the labelled answer
+Findings (three schedules, E6.00 circuit numbers left out on both sides): 5/5 reproduced, 0 not in the labelled answer
+  out of reach of this reader: 17 of the 22 findings from the full labels need E6.00's Circuit column, which the reader's schema has no field for
+Differences from the labels (41):
+  - P: AC1A circuit number got 1, expected 1-3-5
+  - P: AC1A circuit number got 2, expected 2-4-6
+  - P: AC1A circuit number got 9, expected 9-11-13
+  - P: AC1A circuit number got 10, expected 10-12-14
+  - P: missed AC1A 17-19-21 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC1A 18-20-22 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC1A 25-27-29 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: AC1A circuit number got 26, expected 26-28
+  - P: AC1A circuit number got 30, expected 30-32
+  - P: AC1A circuit number got 33, expected 33-35
+  - P: AC1A circuit number got 34, expected 34-36
+  - P: AC1A circuit number got 37, expected 37-39
+  - P: missed AC1A 42-44-46 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC1A 43 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: AC2A circuit number got 1, expected 1-3-5
+  - P: AC2A circuit number got 2, expected 2-4-6
+  - P: AC2A circuit number got 9, expected 9-11-13
+  - P: AC2A circuit number got 10, expected 10-12
+  - P: AC2A circuit number got 14, expected 14-16
+  - P: missed AC2A 17-19-21 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: AC2A circuit number got 18, expected 18-20
+  - P: missed AC2A 25-27-29 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: AC2A circuit number got 32, expected 32-34
+  - P: AC2A circuit number got 36, expected 36-38
+  - P: missed AC2A 39 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC2A 40-42 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC2A 41 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: AC3A circuit number got 1, expected 1-3-5
+  - P: AC3A circuit number got 2, expected 2-4-6
+  - P: AC3A circuit number got 9, expected 9-11-13
+  - P: missed AC3A 10-12-14 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC3A 17-19-21 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC3A 18-20-22 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC3A 25-27-29 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: AC3A circuit number got 26, expected 26-28
+  - P: AC3A circuit number got 33, expected 33-35
+  - P: missed AC3A 37 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: AC3A circuit number got 39, expected 39-41
+  - P: missed DPRA 16 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed DPRA 17 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed DPRA 18 SPARE (the prompt says to skip SPARE and SPACE rows)
+
+Total this run: 0 input + 0 output tokens, $0.00
+```
