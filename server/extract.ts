@@ -16,13 +16,16 @@ export async function handleExtract(body: unknown): Promise<{ status: number; js
     return { status: 503, json: { error: 'The AI schedule reader is off on this deployment (no Anthropic credentials).' } };
   }
   try {
-    const response = await client.messages.parse({
-      model: 'claude-opus-5-5',
-      max_tokens: 32000,
-      system: EXTRACT_SYSTEM,
-      messages: [{ role: 'user', content: req.data.page }],
-      output_config: { effort: 'medium', format: zodOutputFormat(PageReadingSchema) },
-    });
+    // Streamed: the SDK refuses a non-streaming call this large (it may run past 10 minutes).
+    const response = await client.messages
+      .stream({
+        model: 'claude-opus-5-5',
+        max_tokens: 32000,
+        system: EXTRACT_SYSTEM,
+        messages: [{ role: 'user', content: req.data.page }],
+        output_config: { effort: 'medium', format: zodOutputFormat(PageReadingSchema) },
+      })
+      .finalMessage();
     const usage = { input: response.usage.input_tokens, output: response.usage.output_tokens };
     if (response.stop_reason === 'refusal' || !response.parsed_output) {
       return { status: 200, json: { reading: { equipment: [], circuits: [] }, usage, note: `No reading returned (${response.stop_reason}).` } };
