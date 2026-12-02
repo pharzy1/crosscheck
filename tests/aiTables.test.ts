@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pagePrompt, pageWordList, schedulePages, verifyReading, type CircuitReading, type EquipmentReading } from '../src/core/aiTables.ts';
+import { circuitColumn, circuitStep, pagePrompt, pageWordList, schedulePages, verifyReading, type CircuitReading, type EquipmentReading } from '../src/core/aiTables.ts';
 import { yavapaiWords } from './real.ts';
 
 // The verifier is what makes the AI reader safe: these tests feed it model answers, right and wrong,
@@ -51,6 +51,7 @@ test('reads a real switchboard circuit and refuses one with no breaker', () => {
   const good: CircuitReading = { panel: [name], system: [], circuit: [at('9')], description: [at('CU-D2')], breaker: [at('110', 1), at('A', 1)], poles: [at('3')], wire: [] };
   const v = verifyReading({ equipment: [], circuits: [good, { ...good, breaker: [] }] }, e700, 35, 'E7.00');
   assert.deepEqual(v.panels[0]!.slice(3, 7), ['9', 'CU-D2', '110', '3']);
+  assert.deepEqual(v.incomplete, [], 'a switchboard breaker has one number whatever its poles');
   assert.equal(v.rejected.length, 1);
 });
 
@@ -84,8 +85,36 @@ test('checks two-sided panelboard columns against headers set one letter per lin
   const ok = verifyReading({ equipment: [], circuits: [good] }, e700, 35, 'E7.00');
   assert.deepEqual(ok.rejected, []);
   assert.deepEqual(ok.unverified, []);
-  assert.deepEqual(ok.panels[0]!.slice(3, 7), ['1', 'FC-A-3, FC-B-4, FC-A-2, FC-A-1', '40', '3']);
+  assert.deepEqual(ok.panels[0]!.slice(3, 7), ['1-3-5', 'FC-A-3, FC-B-4, FC-A-2, FC-A-1', '40', '3']);
   // Breaker and poles swapped: the poles "3" sits under POLE, not AMPS.
   const bad = verifyReading({ equipment: [], circuits: [{ ...good, breaker: good.poles, poles: good.breaker }] }, e700, 35, 'E7.00');
   assert.match(bad.rejected[0]!.reason, /^column: breaker "3" sits under a POLES header, not BREAKER/);
+});
+
+/**
+ * A row of panel AC1A on E7.00, cited the way the model cited it in the Yavapai run: the first circuit
+ * number only. Left half: "1 FC-D-6, FC-D-7, FC-D-8, FC-E-3 R 40 A 3". Right half: "2 20 A N BCC-D-3, BCC-D--2,BCC-F-2 26".
+ */
+function ac1aRow(circuit: string, desc: string[], breaker: string, poles: string): CircuitReading {
+  const panel = e700.indexOf(e700.find((w) => w.text === 'AC1A')!);
+  const d = e700.find((w) => w.text === desc[0])!;
+  const row = e700.filter((w) => Math.abs(w.top - d.top) < 2.5 && Math.abs(w.x0 - d.x0) < 300);
+  const near = (t: string) => e700.indexOf(row.filter((w) => w.text === t).sort((a, b) => Math.abs(a.x0 - d.x0) - Math.abs(b.x0 - d.x0))[0]!);
+  return { panel: [panel], system: [], circuit: [near(circuit)], description: desc.map(near), breaker: [near(breaker), near('A')], poles: [near(poles)], wire: [] };
+}
+const ac1a1 = () => ac1aRow('1', ['FC-D-6,', 'FC-D-7,', 'FC-D-8,', 'FC-E-3'], '40', '3');
+const ac1a26 = () => ac1aRow('26', ['BCC-D-3,', 'BCC-D--2,BCC-F-2'], '20', '2');
+
+test('infers the circuit-number step from the column itself: 2 on AC1A\'s left side, 1 on switchboard DPRA', () => {
+  const one = e700[ac1a1().circuit[0]!]!;
+  assert.equal(circuitStep(circuitColumn(one, e700)), 2);
+  const nine = e700.find((w) => w.text === '9' && Math.abs(w.top - e700[id(e700, 'CU-D2')]!.top) < 3)!;
+  assert.equal(circuitStep(circuitColumn(nine, e700)), 1);
+});
+
+test('completes a multi-pole circuit from the continuation lines below it', () => {
+  const v = verifyReading({ equipment: [], circuits: [ac1a1(), ac1a26()] }, e700, 35, 'E7.00');
+  assert.deepEqual(v.rejected, []);
+  assert.deepEqual(v.incomplete, []);
+  assert.deepEqual(v.panels.map((r) => r[3]), ['1-3-5', '26-28']);
 });

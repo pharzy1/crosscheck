@@ -10,6 +10,7 @@ import { analyze } from '../src/core/analyze.ts';
 import { parseCsv } from '../src/core/csv.ts';
 import { CONN_HEADER, extractConnections, extractSchedules, lastPage, type Word } from '../src/core/pdfTables.ts';
 import { crossCheck } from '../src/core/threeDocs.ts';
+import { EXTRACT_MODEL, EXTRACT_SYSTEM } from '../src/llm/extract.ts';
 import { canonicalTag, parseMechanicalSchedule, parsePanelSchedules } from '../src/core/schedules.ts';
 
 const ROOT = new URL('../validation/', import.meta.url);
@@ -21,8 +22,11 @@ const PRICE = { input: 4, output: 20 };
 
 const sets = process.argv.slice(2).length ? process.argv.slice(2) : readdirSync(ROOT).filter((d) => existsSync(new URL(`${d}/words.json`, ROOT)));
 
+export const cacheKey = (page: string) => createHash('sha256').update(`${EXTRACT_MODEL}\u0000${EXTRACT_SYSTEM}\u0000${page}`).digest('hex').slice(0, 16);
+
 async function read(page: string): Promise<{ reading: PageReading; usage: { input: number; output: number }; cached: boolean }> {
-  const file = new URL(`${createHash('sha256').update(page).digest('hex').slice(0, 16)}.json`, CACHE);
+  // Keyed on the model and system prompt too, so changing either never reuses an old answer.
+  const file = new URL(`${cacheKey(page)}.json`, CACHE);
   if (existsSync(file)) return { ...JSON.parse(readFileSync(file, 'utf8')), cached: true };
   const { handleExtract } = await import('../server/extract.ts');
   const out = await handleExtract({ page });
@@ -91,6 +95,9 @@ for (const name of sets) {
   console.log(`Rejected cells: ${rejected.length}`);
   for (const [r, n] of [...reasons].sort((a, b) => b[1] - a[1])) console.log(`  ${n} × ${r}`);
   for (const r of rejected.slice(0, 15)) console.log(`    p.${r.page} ${r.kind}: ${r.reason} [${r.text}]`);
+  const incomplete = verified.flatMap((v) => v.incomplete);
+  console.log(`Circuit incomplete (kept as cited, rest of the circuit numbers not found below): ${incomplete.length}`);
+  for (const u of incomplete) console.log(`    p.${u.page} ${u.text}`);
   const unverified = verified.flatMap((v) => v.unverified);
   if (unverified.length) console.log(`Column unverified (used, no header found): ${[...new Set(unverified.map((u) => `p.${u.page} ${u.field}`))].join(', ')}`);
 

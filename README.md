@@ -92,10 +92,10 @@ npm run lint && npm run typecheck && npm run build
 
 `src/core` has no UI or network code.
 
-**Tests (52).** No synthetic documents; every document-based test uses real public bid documents.
+**Tests (54).** No synthetic documents; every document-based test uses real public bid documents.
 
 - **33 tests on real documents:** word positions and hand transcriptions of Yavapai sheets M2.00, E6.00 (connection schedule) and E7.00; the notes, schedule remarks, legends, plan tags and Division 26 sheet specifications on Yavapai sheets M0.00, M2.00, MD1.11, M3.11, E0.00, E0.01, E4.01, E4.11 and E6.00; and pages from the Delcastle Technical High School HVAC renovation spec book (Delaware).
-- **11 verifier tests:** hand-written model answers, right and wrong, checked against real document text (Yavapai page words for the AI table reader; a real Delcastle sentence for the spec-sentence reviewer).
+- **13 verifier tests:** hand-written model answers, right and wrong, checked against real document text (Yavapai page words for the AI table reader; a real Delcastle sentence for the spec-sentence reviewer).
 - **8 rule tests with hand-written values:** the electrical rules (7) and one input-format check (1). They test the rules, not any document.
 
 ## License

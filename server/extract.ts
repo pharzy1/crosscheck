@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
-import { EXTRACT_SYSTEM, ExtractRequestSchema, PageReadingSchema } from '../src/llm/extract.ts';
+import { EXTRACT_MODEL, EXTRACT_SYSTEM, ExtractRequestSchema, PageReadingSchema } from '../src/llm/extract.ts';
 
 /**
  * Server side of the AI schedule reader. The model returns word IDs only;
@@ -19,7 +19,7 @@ export async function handleExtract(body: unknown): Promise<{ status: number; js
     // Streamed: the SDK refuses a non-streaming call this large (it may run past 10 minutes).
     const response = await client.messages
       .stream({
-        model: 'claude-opus-5-5',
+        model: EXTRACT_MODEL,
         max_tokens: 32000,
         system: EXTRACT_SYSTEM,
         messages: [{ role: 'user', content: req.data.page }],

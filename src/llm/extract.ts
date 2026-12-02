@@ -40,6 +40,8 @@ export const ExtractRequestSchema = z.object({
   page: z.string().max(400_000),
 });
 
+export const EXTRACT_MODEL = 'claude-opus-5-5';
+
 export const EXTRACT_SYSTEM = `You read schedules on one sheet of a construction drawing set and return them as word IDs.
 
 The sheet is given as text lines. Each word is written ID:text@x, where x is its horizontal position; words in the same column have similar x. Tables can be laid out as rows, as two-sided panelboards (odd circuits on the left, even on the right), as switchboard lists, or as a single unit written as a list ("MCA 46" on one line, "MOCP 70" on the next).

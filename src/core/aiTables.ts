@@ -155,6 +155,72 @@ const num = (s: string) => {
 // Circuit numbers are kept as written: on a panelboard "1" with 3 poles is 1-3-5, on a switchboard it is just 1.
 const circuitAsWritten = (text: string) => text.replace(/\s+/g, '').replace(/,/g, '-');
 
+const lineHeight = (w: Word) => w.bottom - w.top;
+const cx = (w: Word) => (w.x0 + w.x1) / 2;
+
+/**
+ * The circuit numbers in the same column as `anchor`, one per line, top to bottom, in the unbroken run
+ * of lines that holds it (a gap of more than 2.5 lines ends the run: that is another table).
+ */
+export function circuitColumn(anchor: Word, pageWords: Word[]): Word[] {
+  const h = lineHeight(anchor);
+  const inCol = pageWords
+    .filter((w) => /^\d{1,3}$/.test(w.text) && Math.abs(cx(w) - cx(anchor)) <= Math.max(anchor.x1 - anchor.x0, w.x1 - w.x0) / 2 + h * 0.6)
+    .sort((a, b) => a.top - b.top);
+  const lines: Word[] = [];
+  for (const w of inCol) if (!lines.length || w.top - lines.at(-1)!.top > h * 0.5) lines.push(w);
+  const i = lines.indexOf(lines.find((w) => Math.abs(w.top - anchor.top) < h * 0.5)!);
+  if (i < 0) return [anchor];
+  let a = i;
+  let b = i;
+  while (a > 0 && lines[a]!.top - lines[a - 1]!.top < h * 2.5) a--;
+  while (b < lines.length - 1 && lines[b + 1]!.top - lines[b]!.top < h * 2.5) b++;
+  return lines.slice(a, b + 1);
+}
+
+/**
+ * How circuit numbers advance down one column, inferred from the column itself: the most common
+ * difference between neighbouring numbers among its first six. 2 on a two-sided panelboard
+ * (odd numbers left, even right), 1 on a panel or switchboard numbered in plain sequence.
+ */
+export function circuitStep(column: Word[]): number | null {
+  const n = column.slice(0, 6).map((w) => Number(w.text));
+  const diffs = n.slice(1).map((x, k) => x - n[k]!).filter((d) => d > 0);
+  if (!diffs.length) return null;
+  const count = new Map<number, number>();
+  for (const d of diffs) count.set(d, (count.get(d) ?? 0) + 1);
+  return [...count].sort((p, q) => q[1] - p[1] || p[0] - q[0])[0]![0];
+}
+
+/**
+ * A multi-pole breaker on a panelboard spans one line per pole, and only its first line carries the
+ * description and breaker: "1 FC-D-6, … 40 A 3", then "3 -- -- --", then "5 -- -- --". When the model
+ * cites only the first number, follow the column down: each next line must hold the next number in
+ * the column's own step, with nothing but dashes (or nothing) under the row's description, breaker
+ * and poles. A cell whose next line is a row of its own (a switchboard) is kept as cited. Returns null
+ * when the continuation lines start but stop short of the poles, or skip a number.
+ */
+function completeCircuit(got: Record<string, Word[]>, poles: number, pageWords: Word[]): Word[] | null {
+  const first = got.circuit!;
+  if (poles <= 1 || first.length !== 1 || !/^\d{1,3}$/.test(first[0]!.text)) return first;
+  const column = circuitColumn(first[0]!, pageWords);
+  const step = circuitStep(column);
+  if (!step) return first;
+  const h = lineHeight(first[0]!);
+  const spans = (['description', 'breaker', 'poles'] as const).filter((k) => got[k]?.length).map((k) => ({ x0: Math.min(...got[k]!.map((w) => w.x0)), x1: Math.max(...got[k]!.map((w) => w.x1)) }));
+  const out = [first[0]!];
+  let at = column.indexOf(first[0]!);
+  while (out.length < poles) {
+    const next = column[++at];
+    const under = next ? pageWords.filter((w) => w !== next && Math.abs(w.top - next.top) < h * 0.5 && spans.some((s) => w.x1 > s.x0 - h * 0.5 && w.x0 < s.x1 + h * 0.5)) : [];
+    // The next line is a row of its own (a switchboard: one number per breaker, whatever the poles), or the table ends.
+    if (!next || under.some((w) => !/^-+$/.test(w.text))) return out.length === 1 ? first : null;
+    if (Number(next.text) !== Number(out.at(-1)!.text) + step) return null;
+    out.push(next);
+  }
+  return out;
+}
+
 /** Column headers by kind. Fields that are checked, plus neighbours they could be confused with. */
 const HEADER_KINDS: [string, RegExp][] = [
   ['mca', /^MCA$/i],
@@ -267,6 +333,8 @@ export function verifyReading(reading: PageReading, pageWords: Word[], page: num
   const provenance: Record<string, Provenance> = {};
   const rejected: Rejected[] = [];
   const unverified: Unverified[] = [];
+  /** Multi-pole circuits whose remaining circuit numbers couldn't be found below the cited one. Kept as cited. */
+  const incomplete: Unverified[] = [];
   const headers = pageHeaders(pageWords);
 
   for (const r of reading.equipment) {
@@ -362,7 +430,11 @@ export function verifyReading(reading: PageReading, pageWords: Word[], page: num
     }
     const poles = Number.isFinite(num(text('poles'))) ? num(text('poles')) : 1;
     const panel = text('panel').replace(/^(PANEL|PANELBOARD|SWITCHBOARD)\s+/i, '').toUpperCase();
-    const circuit = circuitAsWritten(text('circuit'));
+    // Every added number is a word on the sheet; a cell that can't be completed is kept as cited and listed.
+    const completed = completeCircuit(got, poles, pageWords);
+    if (!completed) incomplete.push({ page, kind: 'circuit', field: 'circuit', text: `${panel} ckt ${text('circuit')} (${poles} poles): the lines below don't hold the rest of the circuit numbers` });
+    const circuit = completed && completed !== got.circuit ? completed.map((w) => w.text).join('-') : circuitAsWritten(text('circuit'));
+    if (completed) got.circuit = completed;
     const key = `ckt:${panel}:${circuit}`;
     if (provenance[key]) continue;
     panels.push([panel, sheet, text('system'), circuit, text('description'), String(num(text('breaker'))), String(poles), text('wire'), '']);
@@ -372,7 +444,7 @@ export function verifyReading(reading: PageReading, pageWords: Word[], page: num
     provenance[key] = { sheet, page, row: union(all.length ? all : got.description!, page), fields };
   }
 
-  return { mechanical, panels, provenance, rejected, unverified };
+  return { mechanical, panels, provenance, rejected, unverified, incomplete };
 }
 
 /** Combine verified page readings into the same shape the layout reader produces. */

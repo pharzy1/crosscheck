@@ -159,3 +159,65 @@ Differences from the labels (41):
 
 Total this run: 0 input + 0 output tokens, $0.00
 ```
+
+## After circuit-number fix (post-hoc, same set)
+
+Not a blind result: the fix was written after seeing this run's failures, and is scored on the same Yavapai answers
+(2026-12-02, $0.00, no model calls). The blind result above is unchanged.
+
+What changed (prompt, verifier checks and labels unchanged):
+- `src/core/aiTables.ts`: a multi-pole circuit cited by its first number only is completed from the sheet's own words.
+  The step is inferred per column from that column's circuit numbers (2 on AC1A's left side, 1 on switchboard DPRA); each added
+  number must sit on the next line of the same column with only dashes or nothing under the row's description, breaker and poles.
+  A switchboard row (next line is its own row) is kept as cited; a continuation that stops short is kept and listed as incomplete.
+- Cache key now includes the model and system prompt (`scripts/eval-ai.ts`). The five cached answers were renamed to the new key:
+  the model and system prompt are unchanged since this run (`src/llm/extract.ts` last changed in 49ba23c).
+
+Effect on what Crosscheck reports: findings, finding titles, RFI subjects and three-schedule findings are identical before and
+after; only the circuit text inside details, evidence and RFI questions changes (e.g. "AC1A circuit 1" becomes "AC1A circuit 1-3-5").
+
+```
+.env.local not found. Continuing without it.
+
+=== yavapai-fair-street: 39 sheets, 5 sent to the model (4, 24, 25, 34, 35)
+Usage this run: 0 input + 0 output tokens = $0.00 at $4/$20 per million (cached pages free)
+  p.4 M2.00: model returned 72 equipment rows, 0 circuits; kept 72 + 0; rejected 0; column unverified 0; usage 23883 in / 9008 out (cached, not billed this run)
+  p.24 E0.00: model returned 0 equipment rows, 0 circuits; kept 0 + 0; rejected 0; column unverified 0; usage 48989 in / 18 out (cached, not billed this run)
+  p.25 E0.01: model returned 0 equipment rows, 0 circuits; kept 0 + 0; rejected 0; column unverified 0; usage 13808 in / 18 out (cached, not billed this run)
+  p.34 E6.00: model returned 71 equipment rows, 0 circuits; kept 71 + 0; rejected 0; column unverified 0; usage 29764 in / 9168 out (cached, not billed this run)
+  p.35 E7.00: model returned 0 equipment rows, 69 circuits; kept 0 + 69; rejected 0; column unverified 0; usage 20888 in / 6527 out (cached, not billed this run)
+Layout reader for comparison: 72 units, 88 circuits
+Rejected cells: 0
+Circuit incomplete (kept as cited, rest of the circuit numbers not found below): 0
+Mechanical equipment schedule (M2.00):
+  units 72/72 found, 72/72 all fields correct; volts 72, phase 72, MCA 72, MOCP 72 of 72; 0 extra
+Panel schedules (matched by panel and first circuit number):
+  circuits 69/87 found (69/69 not counting 18 SPARE/SPACE rows, which the prompt says to skip); description 69, breaker 69, poles 69, full circuit number 69 of 69; 0 extra
+Electrical connection schedule (E6.00):
+  rows 71/71 found; Description 71, Location 71, Voltage 71, Phases 71, MCA 71, MOCP 71, Disc/Fuse/Poles 71 of 71; 0 extra
+  not scored (no field in the reader's schema): VA, HP, kVA, Conduit, Wire, Circuit, Notes
+Findings (equipment vs panel schedules): 8/8 reproduced, 0 not in the labelled answer
+Findings (three schedules, E6.00 circuit numbers left out on both sides): 5/5 reproduced, 0 not in the labelled answer
+  out of reach of this reader: 17 of the 22 findings from the full labels need E6.00's Circuit column, which the reader's schema has no field for
+Differences from the labels (18):
+  - P: missed AC1A 17-19-21 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC1A 18-20-22 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC1A 25-27-29 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC1A 42-44-46 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC1A 43 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC2A 17-19-21 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC2A 25-27-29 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC2A 39 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC2A 40-42 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC2A 41 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC3A 10-12-14 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC3A 17-19-21 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC3A 18-20-22 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC3A 25-27-29 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed AC3A 37 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed DPRA 16 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed DPRA 17 SPARE (the prompt says to skip SPARE and SPACE rows)
+  - P: missed DPRA 18 SPARE (the prompt says to skip SPARE and SPACE rows)
+
+Total this run: 0 input + 0 output tokens, $0.00
+```
