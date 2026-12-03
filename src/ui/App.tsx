@@ -14,6 +14,7 @@ import { CellDetail, cellKey, ResponsibilityMatrix, UndefinedParties, unclearKey
 import { RfiList } from './Rfis.tsx';
 import { ScopeLetterView } from './ScopeLetter.tsx';
 import { SheetViewer, type SheetView } from './SheetViewer.tsx';
+import { AiCached } from './AiCached.tsx';
 import { fileOf, readDocuments, type InFile, type ReadResult } from './readDocs.ts';
 import { canonicalTag } from '../core/schedules.ts';
 
@@ -21,6 +22,9 @@ type Tab = 'coordination' | 'cross' | 'responsibility' | 'scope' | 'rfis';
 
 /** The scope letter and the addendum comparison are experimental: shown only with ?labs in the URL. */
 const LABS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('labs');
+/** The public demo is a static build: no server, so the AI reader and the reviewer are off. */
+const STATIC = __STATIC_DEMO__;
+const REPO = 'https://github.com/pharzy1/crosscheck';
 type DatasetKey = 'yavapai' | 'upload';
 
 interface Loaded {
@@ -166,7 +170,7 @@ export function App() {
     }
     setBusy('Reading the documents…');
     try {
-      const read = await readDocuments(await Promise.all(files.drawings.map(fileOf)), await Promise.all(files.specs.map(fileOf)), useAi);
+      const read = await readDocuments(await Promise.all(files.drawings.map(fileOf)), await Promise.all(files.specs.map(fileOf)), useAi && !STATIC);
       const names = [...files.drawings, ...files.specs].map((f) => f.name);
       const next: Loaded = {
         key: 'upload',
@@ -230,6 +234,7 @@ export function App() {
   }
 
   async function ask(u: UnclearSentence) {
+    if (STATIC) return;
     const key = unclearKey(u);
     setReviews((r) => ({ ...r, [key]: { state: 'loading' } }));
     try {
@@ -305,10 +310,12 @@ export function App() {
             <input type="file" multiple accept=".pdf,.txt,application/pdf,text/plain" onChange={(e) => setFiles((f) => ({ ...f, specs: [...(e.target.files ?? [])] }))} />
             <span className="hint">Divisions 23, 26 and 28 of the spec book, as PDF or text.</span>
           </label>
-          <label className="check">
-            <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} />
-            Read schedules the layout rules can't with AI (Claude). Every value is checked against the PDF; uses API credits.
-          </label>
+          {!STATIC && (
+            <label className="check">
+              <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} />
+              Read schedules the layout rules can't with AI (Claude). Every value is checked against the PDF; uses API credits.
+            </label>
+          )}
           {loaded && LABS && (
             <label className="check">
               <input type="checkbox" checked={compareUpload} onChange={(e) => setCompareUpload(e.target.checked)} />
@@ -316,7 +323,7 @@ export function App() {
             </label>
           )}
           <p className="hint">
-            {useAi
+            {useAi && !STATIC
               ? 'Files are read in your browser. The text of sheets the layout rules can’t read is sent to the server and to Anthropic’s API; nothing is stored.'
               : 'Files are read in your browser and are not uploaded anywhere.'}
           </p>
@@ -358,7 +365,7 @@ export function App() {
           {busy}
         </p>
       )}
-      {loaded?.read && <ReadSummary read={loaded.read} />}
+      
       {error && (
         <p className="banner banner-error" role="alert">
           {error}
@@ -371,6 +378,9 @@ export function App() {
       )}
       
 
+
+      {a && <TopFindings rfis={a.rfis} onShow={loaded?.read ? showBox : undefined} />}
+      {loaded?.read && <ReadSummary read={loaded.read} aiCached={loaded.key === 'yavapai' ? loaded.set : null} />}
 
       {a && stats && (
         <>
@@ -415,7 +425,6 @@ export function App() {
               </p>
             ))}
 
-          <TopFindings rfis={a.rfis} onShow={loaded?.read ? showBox : undefined} />
 
           {diff && loaded?.previous && <Changes diff={diff} previousLabel={loaded.previous.label} />}
 
@@ -465,7 +474,7 @@ export function App() {
               )}
               <UndefinedParties parties={a.undefinedParties} onShow={loaded?.read ? showParty : undefined} onShowSupport={loaded?.read ? showBox : undefined} />
               <NoteQuestions questions={a.questions} onShow={loaded?.read ? showBox : undefined} />
-              <UnclearList unclear={a.unclear} reviews={reviews} onAsk={ask} onAccept={accept} onDismiss={dismiss} />
+              <UnclearList unclear={a.unclear} reviews={reviews} onAsk={STATIC ? undefined : ask} onAccept={accept} onDismiss={dismiss} />
             </div>
           )}
 
@@ -489,14 +498,25 @@ export function App() {
         </>
       )}
 
-      {reportOpen && a && loaded && <Report a={a} project={loaded.project} diff={diff} onClose={() => setReportOpen(false)} onShow={loaded.read ? (t, l, f) => { setReportOpen(false); showBox(t, l, f); } : undefined} />}
+      {reportOpen && a && loaded && <Report a={a} project={loaded.project} source={loaded.source} diff={diff} onClose={() => setReportOpen(false)} onShow={loaded.read ? (t, l, f) => { setReportOpen(false); showBox(t, l, f); } : undefined} />}
       {sheetView && <SheetViewer view={sheetView} onClose={() => setSheetView(null)} />}
 
       <footer className="footer">
+        <p className="footer-main">
+          <strong>Candidates for the engineer of record to confirm, not verdicts.</strong> Drawings:{' '}
+          <a href={REAL_SETS.yavapai.source} target="_blank" rel="noreferrer">
+            official Yavapai County posting
+          </a>
+          , hosted unchanged. Code:{' '}
+          <a href={REPO} target="_blank" rel="noreferrer">
+            github.com/pharzy1/crosscheck
+          </a>
+          . Built by Pharrel Anokye-Adisi. No analytics, no tracking.
+        </p>
         <p>
           Checks compare the breaker with the nameplate MCA and MOCP (cited: NEC 440.22 for units with a compressor, 110.3(B) for all units), conductors with
-          the 75 °C column of NEC Table 310.16 (assumes 75 °C-rated terminations, 110.14(C)), and nameplate with system voltage. Verify every citation against the
-          adopted edition. It flags possible conflicts to verify; the engineer of record decides. Example documents are public bid sets, hosted unchanged.
+          NEC Table 310.16 at the basis the set states (the 75 °C column when it states none; 110.14(C)), and nameplate with system voltage. Verify every
+          citation against the adopted edition.
         </p>
       </footer>
     </div>
@@ -504,7 +524,7 @@ export function App() {
 }
 
 /** What was read from the PDFs: every schedule found, on which sheet, and how many rows. */
-function ReadSummary({ read }: { read: ReadResult }) {
+function ReadSummary({ read, aiCached }: { read: ReadResult; aiCached: BidSet | null }) {
   const units = read.tables.filter((t) => t.kind === 'equipment').reduce((n, t) => n + t.rows, 0);
   const circuits = read.tables.filter((t) => t.kind === 'panel').reduce((n, t) => n + t.rows, 0);
   return (
@@ -537,6 +557,7 @@ function ReadSummary({ read }: { read: ReadResult }) {
         </ul>
       )}
       {read.ai.off && <p className="hint">{read.ai.off}</p>}
+      {aiCached && <AiCached set={aiCached} />}
       {read.notes.map((n) => (
         <p key={n} className="hint">
           {n}

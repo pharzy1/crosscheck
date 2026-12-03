@@ -71,9 +71,16 @@ function apiRoutes(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode, isPreview }) => {
+  // The build is the public GitHub Pages demo (https://pharzy1.github.io/crosscheck/): static, no server, so no AI calls.
+  // `vite preview` serves that build the same way, without the API routes. `vite` (dev) keeps them.
+  const pages = command === 'build' || !!isPreview;
   // Server-side secrets from .env.local (never exposed to the browser: no VITE_ prefix).
   const env = loadEnv(mode, process.cwd(), '');
-  if (env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_API_KEY) process.env.ANTHROPIC_API_KEY = env.ANTHROPIC_API_KEY;
-  return { plugins: [react(), apiRoutes()] };
+  if (!pages && env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_API_KEY) process.env.ANTHROPIC_API_KEY = env.ANTHROPIC_API_KEY;
+  return {
+    base: pages ? '/crosscheck/' : '/',
+    define: { __STATIC_DEMO__: JSON.stringify(pages) },
+    plugins: pages ? [react()] : [react(), apiRoutes()],
+  };
 });

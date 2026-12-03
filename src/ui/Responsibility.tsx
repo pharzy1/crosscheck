@@ -170,7 +170,8 @@ export function UnclearList({
 }: {
   unclear: UnclearSentence[];
   reviews: Record<string, ReviewState | undefined>;
-  onAsk: (u: UnclearSentence) => void;
+  /** Absent in the static demo, which has no server: the reviewer is off and each sentence stays an RFI. */
+  onAsk?: (u: UnclearSentence) => void;
   onAccept: (u: UnclearSentence, reading: Extract<Reading, { status: 'read' }>) => void;
   onDismiss: (u: UnclearSentence) => void;
 }) {
@@ -207,10 +208,12 @@ export function UnclearList({
                       Keep as RFI
                     </button>
                   </>
-                ) : (
+                ) : onAsk ? (
                   <button type="button" className="btn btn-small" disabled={r?.state === 'loading'} onClick={() => onAsk(u)}>
                     {r?.state === 'loading' ? 'Reading…' : 'Ask Reviewer'}
                   </button>
+                ) : (
+                  <span className="hint">The AI reviewer is off in this demo; this sentence stays an RFI.</span>
                 )}
               </div>
             </li>

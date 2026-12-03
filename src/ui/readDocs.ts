@@ -122,7 +122,7 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
       for (const [k, p] of Object.entries(x.provenance)) provenance[k] = { ...p, doc: index };
       tables.push(...x.tables.map((t) => ({ ...t, docName: f.name })));
       const sheetOf = (p: number) => x.tables.find((t) => t.page === p)?.sheet ?? `p. ${p}`;
-      const viaAi = useAi ? await readWithAi(words, doc.numPages, new Set(x.tables.map((t) => t.page)), sheetOf) : { pages: [], out: [], off: null };
+      const viaAi = useAi && !__STATIC_DEMO__ ? await readWithAi(words, doc.numPages, new Set(x.tables.map((t) => t.page)), sheetOf) : { pages: [], out: [], off: null };
       ai.pages.push(...viaAi.pages);
       ai.off ??= viaAi.off;
       for (const o of viaAi.out) {

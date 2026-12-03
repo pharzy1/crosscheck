@@ -2,6 +2,8 @@
 
 Mechanical–electrical coordination for construction bid sets, read straight from the drawing PDFs.
 
+Demo: https://pharzy1.github.io/crosscheck/ (static; no server, no AI calls, no analytics).
+
 Drop in the mechanical and electrical drawings (and the spec book, if you have it). Crosscheck finds the equipment and panel schedules on the sheets and answers two questions estimators otherwise answer with a highlighter:
 
 1. **Does every piece of equipment have the right circuit?** Voltage and phase delivered by the breaker; breaker between the nameplate MCA and MOCP; conductors that carry the MCA; equipment with no circuit; circuits for equipment that isn't scheduled; tags written two ways.
@@ -107,6 +109,8 @@ npm run lint && npm run typecheck && npm run build
 ```
 
 `src/core` has no UI or network code.
+
+`npm run build` produces the public demo for GitHub Pages (base `/crosscheck/`), deployed by `.github/workflows/pages.yml` on push to main. It has no server: the AI reader and the reviewer are off, and the AI readings it shows are the cached, verified ones in `results/ai-readings-yavapai-2026-12-01.json` (regenerate with `node scripts/ai-readings.ts`, which needs the local model cache). `npm run preview` serves that build the same way. `npm run dev` keeps the API routes, which need Anthropic credentials (an `ant auth login` profile or `ANTHROPIC_API_KEY` in `.env.local`).
 
 **Tests (54).** No synthetic documents; every document-based test uses real public bid documents.
 
