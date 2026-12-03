@@ -41,6 +41,22 @@ Comparing the mechanical schedule (M2.00), the electrical connection schedule (E
 
 They are conflicts between documents to verify, not verdicts on the design: the engineer of record decides.
 
+## Measured
+
+Every number here is copied from a file in `results/`.
+
+- **Layout reader, Yavapai** (`results/eval-layout-yavapai-2026-12-03.md`): 72/72 units, 30/30 equipment circuits and 8/8 findings match the hand transcription.
+- **AI reader, Yavapai, blind first run** (`results/eval-ai-yavapai-2026-12-01.md`; claude-opus-5-5, 137,332 input + 24,739 output tokens, $1.04):
+  - M2.00: 72/72 units found, 72/72 correct on volts, phase, MCA and MOCP.
+  - E6.00: 71/71 rows found, 71/71 correct on description, location, voltage, phases, MCA, MOCP and disconnect.
+  - E7.00: 69 of 87 circuits found; the 18 not found are all SPARE rows. Description, breaker and poles 69/69; full circuit number 46/69 (same answers, scored with the fixed scorer below).
+  - 0 cells rejected. Findings: 8/8 between equipment and panel schedules; 5/5 of the three-schedule findings that don't need E6.00 circuit numbers (17 more need E6.00's circuit column, which the reader has no field for).
+  - The verifier passed 23 wrong values: multi-pole circuit numbers cut to their first number ("1" for 1-3-5). The findings and RFIs were the same; their text named the wrong circuits.
+- **Fix, scored post-hoc on the same set (not blind):** a multi-pole circuit is now completed from the sheet's own words, following its circuit column down with the step taken from that column. Full circuit number 69/69.
+- **Scorer fix (d8611d8):** panel circuits were paired by description, which repeats within a panel; the first printout's breaker 58/69 and circuit number 27/69 came from that.
+- **SPARE rows:** the prompt tells the reader to skip SPARE and SPACE rows, so the scorer reports them apart from the circuits it scores.
+- **Hoffman Estates, blind, no labels** (`results/eval-ai-hoffman-2026-12-03.md`, $0.75): result pending a by-eye check of 15 rows.
+
 ## Who does what, from the drawing notes
 
 Yavapai has no project manual, but its sheets say who does what. Crosscheck reads those notes and builds the responsibility grid from them, every cell linked to its quoted phrase and its box on the sheet. Candidate RFIs it raises there, for a person to confirm on the sheets:
