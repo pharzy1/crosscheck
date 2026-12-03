@@ -55,7 +55,7 @@ Every number here is copied from a file in `results/`.
 - **Fix, scored post-hoc on the same set (not blind):** a multi-pole circuit is now completed from the sheet's own words, following its circuit column down with the step taken from that column. Full circuit number 69/69.
 - **Scorer fix (d8611d8):** panel circuits were paired by description, which repeats within a panel; the first printout's breaker 58/69 and circuit number 27/69 came from that.
 - **SPARE rows:** the prompt tells the reader to skip SPARE and SPACE rows, so the scorer reports them apart from the circuits it scores.
-- **Hoffman Estates, blind, no labels** (`results/eval-ai-hoffman-2026-12-03.md`, $0.75): result pending a by-eye check of 15 rows.
+- **Hoffman Estates, blind, no labels** (`results/eval-ai-hoffman-2026-12-03.md`, $0.75): a seeded sample of 15 kept rows checked on the rendered sheets, 15/15 correct. That measures precision of kept rows, not recall: on E1.00 the model returned 87 equipment rows and the reader kept 32 (9 rejected, 46 dropped because `verifyReading` keeps one row per tag and this schedule repeats tags; tag 6 is two different items, and the second is lost). Its 39 findings all come from tag-based matching on a set with no mechanical schedule and are unconfirmed. The dedupe is not fixed yet.
 
 ## Who does what, from the drawing notes
 

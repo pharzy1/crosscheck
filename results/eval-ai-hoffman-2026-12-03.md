@@ -84,3 +84,34 @@ No hand labels yet. Findings from the AI reading:
 
 Total this run: 60102 input + 25386 output tokens, $0.75
 ```
+
+## Spot-check (added 2026-12-03)
+
+15 of the 131 kept rows (seed 20261203; 3 equipment rows on E1.00, 12 circuits on E4.00) were marked **15/15 correct** in
+SPOTCHECK-hoffman.md (git-ignored). Each mark reads "checked on rendered sheet by Claude, 2026-12-03".
+Two notes from the marks: "BEER COOLER..." and "RECEPT -..." are truncated on the sheet itself; tags 21 and 22 appear on more
+than one row with identical values, and the kept box is the first.
+
+**What 15/15 measures: precision of kept rows, not recall.** On E1.00 the model returned 87 equipment rows under 36 distinct tags.
+The reader kept 32: 9 rows were rejected (every row of tags 12, 13, 14 and 15), and 46 were dropped because `verifyReading`
+keeps only the first row per tag and this schedule repeats tags (several identical items, each on its own circuit; 87 = 32 + 9 + 46).
+Tags with dropped rows: 6 (1), 16 (1), 18 (1), 19 (1), 21 (1), 22 (3), 26 (3), 34 (2), 35 (1), 36 (1), 47 (2), 48 (3), 49 (1),
+51 (1), 53 (23 of its 24 rows) and 54 (1). Tag 6 is two different items, "WALK-IN COOLER LIGHTS & HEATER" and "WALK-IN FREEZER
+LIGHTS & HEATER"; only the first was kept, so the freezer item is missing from everything below. (Tag 13 is also two different
+items, but all its rows were rejected.) Not fixed yet.
+
+## Findings and where each comes from (39, none confirmed)
+
+This set has no mechanical schedule. The E1.00 equipment schedule's tags are item numbers, and its own panel and circuit columns
+are not read by the coordination check, which matches equipment to circuits by tag. All 39 findings come from that tag-based matching.
+
+- **7 "has no circuit" (16, 25, 40, 47, 48, 53, 54):** no panel circuit description contains the item number. Tag-based matching.
+  Dropped rows do not change the finding, but each stands for every row of its tag (53, POS, is 24 rows).
+- **25 "possible match" (2, 3, 3.1, 5.1, 5.2, 6, 8.1, 8.2, 10.1, 10.2, 18, 19, 21, 22, 24, 26, 27, 29, 32, 33, 34, 35, 36, 49, 51):**
+  an item number matched to one panel circuit by description words. Tag-based matching. For the 11 of these tags with dropped
+  rows (6, 18, 19, 21, 22, 26, 34, 35, 36, 49, 51), only the first row's item enters, so at most one circuit is suggested for items
+  on several circuits (e.g. 21 on B 67 and B 69), and tag 6's freezer item is not considered at all.
+- **7 "feeds X, which isn't on the mechanical schedule" (EF-1, EUH-1, EUH-2, KEF-1, T1 on EX PANEL 'A'; WH-1, RCP-1 on C):**
+  tag-based matching against a set with no mechanical schedule; none of the 87 rows the model returned carries these tags.
+  Not caused by dropped rows.
+- Rejected rows (tags 12, 13, 14, 15) produce no findings: those items never enter the check.
