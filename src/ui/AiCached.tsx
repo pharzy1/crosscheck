@@ -29,7 +29,6 @@ export function AiCached({ set }: { set: BidSet }) {
     void import('../../results/ai-readings-yavapai-2026-12-01.json').then((m) => setData(m.default as Cached));
   }, []);
   if (!data) return null;
-  const date = new Date(`${data.run}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const sheet = (s: string) => data.pages.find((p) => p.sheet === s);
 
   // M2.00 units: volts, phase, MCA and MOCP.
@@ -61,13 +60,6 @@ export function AiCached({ set }: { set: BidSet }) {
 
   return (
     <div className="ai-cached">
-      <p>
-        <strong>
-          Read by AI, verified, cached from the run on {date}
-        </strong>{' '}
-        ({data.model}). This page makes no AI calls. The model returned word positions; every value was rebuilt from the sheet's own words and checked
-        before it was cached. Compared here with the layout reader's reading of the same sheets:
-      </p>
       <ul>
         {m && (
           <li>
