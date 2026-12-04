@@ -48,7 +48,7 @@ They are conflicts between documents to verify, not verdicts on the design: the 
 Every number here is copied from a file in `results/`.
 
 - **Layout reader, Yavapai** (`results/eval-layout-yavapai-2026-12-03.md`): 72/72 units, 30/30 equipment circuits and 8/8 findings match the hand transcription.
-- **AI reader, Yavapai, blind first run** (`results/eval-ai-yavapai-2026-12-01.md`; claude-opus-5-5, 137,332 input + 24,739 output tokens, $1.04):
+- **AI reader, Yavapai, blind first run** (`results/eval-ai-yavapai-2026-12-01.md`; 137,332 input + 24,739 output tokens, $1.04):
   - M2.00: 72/72 units found, 72/72 correct on volts, phase, MCA and MOCP.
   - E6.00: 71/71 rows found, 71/71 correct on description, location, voltage, phases, MCA, MOCP and disconnect.
   - E7.00: 69 of 87 circuits found; the 18 not found are all SPARE rows. Description, breaker and poles 69/69; full circuit number 46/69 (same answers, scored with the fixed scorer below).
@@ -74,7 +74,7 @@ A general clause like E0.00's ("… NECESSARY TO COMPLETE CONNECTION OF ALL MOTO
 
 CAD exports keep every piece of text at its position on the sheet. The **layout reader** rebuilds schedules from that geometry: column tables, two-sided panelboards, switchboards, electrical connection schedules, MCA/MOCP listed per chassis, several units on one breaker, rotated sheets, text stored one character at a time. Every value keeps its page and box.
 
-Real drawing sets lay schedules out every way imaginable, so pages the layout reader can't parse go to the **AI reader** (Claude). The model never writes a value: it returns word IDs from the PDF's own text layer, and the code rebuilds each value from those words and checks it is one contiguous phrase on the sheet, that numbers parse and tags look like tags, that every cell of a row sits on that row's line (a value borrowed from the next row is rejected), and that each value sits under its own column header (MCA under "MCA", breaker under "TRIP" or a vertical "AMPS"; swapped values are rejected). A value with no matching header on the page is used but listed as "column unverified". Anything that fails is rejected and listed, never used. Scanned drawings have no text layer; Crosscheck says so instead of guessing.
+The model never writes a value: it returns word IDs from the PDF's own text layer, and the code rebuilds each value from those words and checks it is one contiguous phrase on the sheet, that numbers parse and tags look like tags, that every cell of a row sits on that row's line (a value borrowed from the next row is rejected), and that each value sits under its own column header (MCA under "MCA", breaker under "TRIP" or a vertical "AMPS"; swapped values are rejected). A value with no matching header on the page is used but listed as "column unverified". Anything that fails is rejected and listed, never used. Scanned drawings have no text layer; Crosscheck says so instead of guessing.
 
 `npm run eval:ai` runs the AI reader on the real sets in `validation/` and scores it against hand labels where they exist (responses are cached, so re-runs are free). It needs an `ANTHROPIC_API_KEY` in `.env.local`.
 
