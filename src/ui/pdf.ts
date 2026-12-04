@@ -1,11 +1,9 @@
 import type { Word } from '../core/pdfTables.ts';
 
 /**
- * pdf.js, loaded on demand from a pinned CDN build so the app bundle stays
- * small and nothing loads until someone opens a PDF.
+ * pdf.js (pdfjs-dist, pinned in package.json), bundled with the app and served from the same origin.
+ * It is a separate chunk, loaded only when a PDF is opened.
  */
-const VERSION = '4.10.38';
-const BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${VERSION}/build`;
 
 interface TextItem {
   str: string;
@@ -26,10 +24,14 @@ function mul(m: number[], n: number[]): number[] {
   const [A, B, C, D, E, F] = n as [number, number, number, number, number, number];
   return [a * A + c * B, b * A + d * B, a * C + c * D, b * C + d * D, a * E + c * F + e, b * E + d * F + f];
 }
+export interface RenderTask {
+  promise: Promise<void>;
+  cancel(): void;
+}
 export interface PdfPage {
-  getViewport(o: { scale: number }): Viewport;
+  getViewport(o: { scale: number; offsetX?: number; offsetY?: number }): Viewport;
   getTextContent(): Promise<{ items: (TextItem | { type: string })[] }>;
-  render(o: { canvasContext: CanvasRenderingContext2D; viewport: Viewport }): { promise: Promise<void>; cancel(): void };
+  render(o: { canvasContext: CanvasRenderingContext2D; viewport: Viewport }): RenderTask;
 }
 export interface PdfDoc {
   numPages: number;
@@ -42,9 +44,10 @@ interface PdfJs {
 
 let lib: Promise<PdfJs> | null = null;
 function pdfjs(): Promise<PdfJs> {
-  lib ??= (import(/* @vite-ignore */ `${BASE}/pdf.min.mjs`) as Promise<PdfJs>).then((m) => {
-    m.GlobalWorkerOptions.workerSrc = `${BASE}/pdf.worker.min.mjs`;
-    return m;
+  lib ??= Promise.all([import('pdfjs-dist/build/pdf.min.mjs'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(([m, worker]) => {
+    const js = m as unknown as PdfJs;
+    js.GlobalWorkerOptions.workerSrc = worker.default;
+    return js;
   });
   lib.catch(() => {
     lib = null;
@@ -90,28 +93,28 @@ export async function pdfWords(doc: PdfDoc): Promise<Word[]> {
   return words;
 }
 
+/** A rectangle of the page as displayed, in CSS pixels. */
+export interface Region {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Most canvas pixels to draw at once: under iOS Safari's ~16.7-megapixel canvas limit. */
+const MAX_PIXELS = 16e6;
+
 /**
- * Render a page large enough to read schedule text: about 1.4 CSS pixels per
- * PDF point, so 8-point schedule text is legible even on a 42-inch sheet.
- * Returns the scale from PDF points to CSS pixels. Abort with the signal to cancel.
+ * Draw one region of a page, at `scale` CSS pixels per PDF point, into `canvas`, and place the canvas over that
+ * region. Drawing only what is near the screen keeps a 42-inch sheet sharp on a phone without a huge canvas.
  */
-export async function renderPage(doc: PdfDoc, n: number, canvas: HTMLCanvasElement, minWidth: number, signal?: AbortSignal): Promise<number> {
-  const page = await doc.getPage(n);
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  const base = page.getViewport({ scale: 1 });
-  const cssWidth = Math.min(4400, Math.max(minWidth, base.width * 1.4));
-  const scale = cssWidth / base.width;
-  // Keep the backing canvas under ~60 megapixels.
-  const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(60e6 / (cssWidth * base.height * scale)));
-  const viewport = page.getViewport({ scale: scale * ratio });
-  canvas.width = Math.floor(viewport.width);
-  canvas.height = Math.floor(viewport.height);
-  canvas.style.width = `${cssWidth}px`;
-  canvas.style.height = `${(viewport.height / ratio).toFixed(0)}px`;
+export function renderRegion(page: PdfPage, canvas: HTMLCanvasElement, scale: number, r: Region): RenderTask {
+  const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / (r.w * r.h)));
+  const viewport = page.getViewport({ scale: scale * ratio, offsetX: -r.x * ratio, offsetY: -r.y * ratio });
+  canvas.width = Math.floor(r.w * ratio);
+  canvas.height = Math.floor(r.h * ratio);
+  Object.assign(canvas.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable.');
-  const task = page.render({ canvasContext: ctx, viewport });
-  signal?.addEventListener('abort', () => task.cancel());
-  await task.promise;
-  return scale;
+  return page.render({ canvasContext: ctx, viewport });
 }

@@ -455,6 +455,11 @@ export function citedSheets(r: Rfi): SheetText[] {
   return r.cites.filter((c) => !seen.has(c.sheet) && seen.add(c.sheet));
 }
 
+/** Everything an RFI cites on the same page as `at`: the cells and phrases to box, and the rows they sit in. */
+export function citesOnPage(r: Rfi, at: SheetText): SheetText[] {
+  return r.cites.filter((c) => c.sheet === at.sheet && c.box.page === at.box.page && (c.doc ?? 0) === (at.doc ?? 0));
+}
+
 export function rfiText(r: Rfi, project: string): string {
   return [
     `${r.number}: ${r.subject}`,

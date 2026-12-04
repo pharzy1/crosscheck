@@ -1,9 +1,11 @@
-import { citedSheets, topRfis, type Rfi } from '../core/rfi.ts';
+import { citedSheets, citesOnPage, topRfis, type Rfi } from '../core/rfi.ts';
 import type { CrossFinding, CrossValue } from '../core/threeDocs.ts';
 import type { NoteQuestion, SheetText } from '../core/types.ts';
 import { SeverityBadge } from './Coordination.tsx';
 
 export type ShowBox = (where: { sheet: string; box: SheetText['box']; doc?: number }, label: string, field?: string) => void;
+/** Open a sheet with every cell and phrase in `cites` boxed (all on one page), zoomed so they are all on screen. */
+export type ShowCites = (cites: SheetText[], label: string) => void;
 
 /** A phrase quoted from a sheet, with a link to see it in place. */
 export function SheetQuoteCard({ t, onShow }: { t: SheetText; onShow?: ShowBox }) {
@@ -102,7 +104,7 @@ export function CrossChecks({ findings, onShow }: { findings: CrossFinding[]; on
 }
 
 
-export function TopFindings({ rfis, onShow }: { rfis: Rfi[]; onShow?: ShowBox }) {
+export function TopFindings({ rfis, onShow, onIntent }: { rfis: Rfi[]; onShow?: ShowCites; onIntent?: () => void }) {
   const top = topRfis(rfis);
   if (top.length === 0) return null;
   return (
@@ -121,7 +123,7 @@ export function TopFindings({ rfis, onShow }: { rfis: Rfi[]; onShow?: ShowBox })
             <div className="top-links">
               {citedSheets(r).map((c, i) =>
                 onShow ? (
-                  <button key={i} type="button" className="btn btn-small" onClick={() => onShow(c, `${r.number}: ${c.where}`, 'Cited')}>
+                  <button key={i} type="button" className="btn btn-small" onPointerEnter={onIntent} onFocus={onIntent} onClick={() => onShow(citesOnPage(r, c), `${r.number} on ${c.sheet}: ${r.subject}`)}>
                     View on the drawing · {c.sheet}
                   </button>
                 ) : (

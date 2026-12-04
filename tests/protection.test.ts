@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { analyze } from '../src/core/analyze.ts';
-import { topRfis } from '../src/core/rfi.ts';
+import { citedSheets, citesOnPage, topRfis } from '../src/core/rfi.ts';
 import { conductorAmpacity, parseAmpacityBasis } from '../src/core/electrical.ts';
 import { yavapaiSet } from './real.ts';
 
@@ -86,6 +86,11 @@ test('one issue, one RFI, ranked: pricing first, then responsibility, then bookk
   // CU-D: each chassis on both sheets, and the panel breakers.
   assert.match(rfis[0]!.question, /^CU-D1: M2\.00 MCA 66 A \/ MOCP 110 A; E6\.00 MCA 70 A \/ MOCP 110 A; E7\.00 DPRA circuit 8: 110 A breaker\. CU-D2: M2\.00 MCA 60 A \/ MOCP 100 A; E6\.00 MCA 70 A \/ MOCP 110 A; E7\.00 DPRA circuit 9: 110 A breaker\./);
   assert.equal(rfis[0]!.stake, 'The electrical design and the equipment schedule may describe different units, so confirm which unit is being purchased before ordering it and sizing its circuits.');
+  // "View on the drawing · M2.00" boxes both chassis' MCA and MOCP cells, at the positions read from the sheet; E6.00 the same.
+  const cells = (sheet: string) => citesOnPage(rfis[0]!, citedSheets(rfis[0]!).find((c) => c.sheet === sheet)!).filter((c) => !c.row);
+  assert.deepEqual(cells('M2.00').map((c) => c.text), ['CU-D1 MCA 66', 'CU-D1 MOCP 110', 'CU-D2 MCA 60', 'CU-D2 MOCP 100']);
+  assert.equal(new Set(cells('M2.00').map((c) => Math.round(c.box.x0))).size, 4);
+  assert.deepEqual(cells('E6.00').map((c) => c.text), ['CU-D1 MCA 70.0', 'CU-D1 MOCP 110 A', 'CU-D2 MCA 70.0', 'CU-D2 MOCP 110 A']);
   // Top findings: five, with the responsibility item next to the schedule findings.
   assert.deepEqual(topRfis(rfis).map((r) => r.number), ['RFI-001', 'RFI-002', 'RFI-003', 'RFI-004', 'RFI-006']);
   assert.ok(rfis.every((r) => r.stake.length > 0 && !/\$/.test(r.stake)));

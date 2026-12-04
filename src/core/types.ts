@@ -142,6 +142,8 @@ export interface SheetText extends Omit<SheetQuote, 'label'> {
   /** What the quote is, e.g. "M0.00 note 34". */
   where: string;
   doc?: number;
+  /** A whole schedule row (shown as context), not a cell or phrase the finding rests on. */
+  row?: boolean;
 }
 
 /** A question the notes raise that isn't a cell of the grid: a responsibility no sheet assigns, or something to confirm. */

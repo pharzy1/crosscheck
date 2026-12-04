@@ -101,7 +101,7 @@ The scope letter and the addendum comparison are experimental and hidden by defa
 Node 24 or later.
 
 ```
-npm install
+npm ci
 npm run dev
 npm test
 npm run eval
@@ -110,7 +110,7 @@ npm run lint && npm run typecheck && npm run build
 
 `src/core` has no UI or network code.
 
-`npm run build` produces the public demo for GitHub Pages (base `/crosscheck/`), deployed by `.github/workflows/pages.yml` on push to main. It has no server: the AI reader and the reviewer are off, and the AI readings it shows are the cached, verified ones in `results/ai-readings-yavapai-2026-12-01.json` (regenerate with `node scripts/ai-readings.ts`, which needs the local model cache). `npm run preview` serves that build the same way. `npm run dev` keeps the API routes, which need Anthropic credentials (an `ant auth login` profile or `ANTHROPIC_API_KEY` in `.env.local`).
+`npm run build` produces the public demo for GitHub Pages (base `/crosscheck/`), deployed by `.github/workflows/pages.yml` on push to main. It has no server: the AI reader and the reviewer are off, and the AI readings it shows are the cached, verified ones in `results/ai-readings-yavapai-2026-12-01.json` (regenerate with `node scripts/ai-readings.ts`, which needs the local model cache). The build also reads the hosted Yavapai PDF once (`scripts/read-demo.ts`, the same pdf.js and reading code the browser uses) into `public/real/yavapai-fair-street/reading.json`, so the page shows its findings without first downloading the 5 MB PDF; the PDF loads in the background and on "View on the drawing". pdf.js is bundled from the pinned `pdfjs-dist`, with no CDN. `npm run preview` serves that build the same way. `npm run dev` keeps the API routes, which need Anthropic credentials (an `ant auth login` profile or `ANTHROPIC_API_KEY` in `.env.local`).
 
 **Tests (54).** No synthetic documents; every document-based test uses real public bid documents.
 

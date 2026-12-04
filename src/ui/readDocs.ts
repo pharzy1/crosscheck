@@ -16,7 +16,8 @@ export interface InFile {
 
 export interface PdfSource {
   name: string;
-  doc: PdfDoc;
+  /** The opened PDF. For a reading made at build time, this fetches and opens the PDF on first use. */
+  doc: () => Promise<PdfDoc>;
 }
 
 export interface ReadResult {
@@ -27,6 +28,8 @@ export interface ReadResult {
   tables: (FoundTable & { docName: string })[];
   notes: string[];
   ms: number;
+  /** Set when this reading was made from the same PDF when the demo was built, not in this browser. */
+  builtAt?: string;
   /** The AI reader: which pages it read, and every cell it returned that failed verification. */
   ai: { pages: number[]; rejected: (Rejected & { docName: string })[]; off: string | null };
 }
@@ -71,7 +74,8 @@ function canonicalPanels(rows: string[][]): string[][] {
 
 /** Read drawings (PDF) or schedules (CSV/Excel), and specs (PDF or text), into one bid set. */
 /** `useAi`: send sheets the layout rules can't read to the AI reader. Off unless the user asks, since it spends API credits. */
-export async function readDocuments(drawings: InFile[], specs: InFile[], useAi = false): Promise<ReadResult> {
+/** `open`: how to open a PDF; the build-time reader (scripts/read-demo.ts) passes pdf.js's Node build. */
+export async function readDocuments(drawings: InFile[], specs: InFile[], useAi = false, open: (data: ArrayBuffer) => Promise<PdfDoc> = openPdf): Promise<ReadResult> {
   const t0 = performance.now();
   const mechanical: string[][] = [];
   const panels: string[][] = [];
@@ -92,13 +96,13 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
 
   for (const f of drawings) {
     if (isPdf(f)) {
-      const doc = await openPdf(f.data);
+      const doc = await open(f.data);
       const words = await pdfWords(doc);
       // Schedules, drawing notes, airflow and the connection schedule, read the same way the tests read them.
       const read = readSheets(words, doc.numPages);
       const x = read.schedules;
       const sheets = read.set;
-      const index = pdfs.push({ name: f.name, doc }) - 1;
+      const index = pdfs.push({ name: f.name, doc: () => Promise.resolve(doc) }) - 1;
       noteClaims.push(...(sheets.noteClaims ?? []).map((c) => ({ ...c, at: c.at ? { ...c.at, doc: index } : undefined })));
       undefinedParties.push(...(sheets.undefinedParties ?? []).map((u) => ({ ...u, support: u.support?.map((q) => atDoc(q, index)) })));
       noteQuestions.push(...(sheets.noteQuestions ?? []).map((q) => ({ ...q, quotes: q.quotes.map((t) => atDoc(t, index)) })));
@@ -158,7 +162,7 @@ export async function readDocuments(drawings: InFile[], specs: InFile[], useAi =
   let specText = '';
   for (const f of specs) {
     if (isPdf(f)) {
-      const doc = await openPdf(f.data);
+      const doc = await open(f.data);
       specText += `${specTextFrom(await pdfWords(doc), doc.numPages)}\n`;
     } else {
       specText += `${new TextDecoder().decode(f.data)}\n`;

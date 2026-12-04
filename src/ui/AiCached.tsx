@@ -85,6 +85,13 @@ export function AiCached({ set }: { set: BidSet }) {
           </li>
         )}
       </ul>
+      <p>
+        Blind first run got 46/69 full circuit numbers on E7.00; the remaining 23 were rebuilt from the sheet's words in code (post-hoc).{' '}
+        <a href={`${REPO}/blob/main/results/eval-ai-yavapai-2026-12-01.md`} target="_blank" rel="noreferrer">
+          Results file
+        </a>
+        .
+      </p>
       <p className="hint">
         Scored against hand transcriptions in{' '}
         <a href={`${REPO}/blob/main/results/eval-ai-yavapai-2026-12-01.md`} target="_blank" rel="noreferrer">

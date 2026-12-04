@@ -1139,14 +1139,59 @@ tr.is-selected {
   justify-self: start;
 }
 
+.sheet-backdrop {
+  padding: 12px;
+}
+
 .sheet-viewer {
   max-width: 1200px;
+  height: calc(100dvh - 24px);
   margin: 0 auto;
   padding: 16px;
   background: var(--surface);
   border-radius: var(--radius);
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
+}
+
+.sheet-loading {
+  position: sticky;
+  left: 0;
+  top: 0;
+  margin: 0;
+  padding: 12px;
+  color: #444;
+}
+
+.sheet-cited {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.hl-label.hl-label-num {
+  top: 50%;
+  left: auto;
+  right: calc(100% + 3px);
+  min-width: 16px;
+  text-align: center;
+  transform: translateY(-50%);
+}
+
+.hl-num {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 4px;
+  background: #d0342c;
+  color: #fff;
+  font: 600 11px/16px system-ui, sans-serif;
+  text-align: center;
+  border-radius: 3px;
 }
 
 .sheet-head {
@@ -1161,8 +1206,9 @@ tr.is-selected {
 }
 
 .sheet-scroll {
+  flex: 1;
+  min-height: 220px;
   overflow: auto;
-  max-height: calc(100vh - 200px);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
@@ -1170,11 +1216,10 @@ tr.is-selected {
 
 .sheet-page {
   position: relative;
-  width: max-content;
 }
 
 .sheet-page canvas {
-  display: block;
+  position: absolute;
 }
 
 .hl {
@@ -1212,6 +1257,24 @@ tr.is-selected {
 @media (max-width: 640px) {
   .read-summary ul {
     columns: 1;
+  }
+
+  .sheet-backdrop {
+    padding: 0;
+  }
+
+  .sheet-viewer {
+    height: 100dvh;
+    padding: 10px;
+    border-radius: 0;
+  }
+
+  .sheet-head h2 {
+    font-size: 15px;
+  }
+
+  .sheet-viewer > .hint {
+    display: none;
   }
 }
 

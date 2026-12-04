@@ -56,6 +56,12 @@ function withRows(rfis: Rfi[], set: BidSet, circuits: ReturnType<typeof parsePan
   if (!prov) return rfis;
   return rfis.map((r) => {
     const rows: SheetText[] = [];
+    // MCA and MOCP values the RFI already quotes, by sheet.
+    const cited = new Map<string, Set<string>>();
+    for (const c of r.cites) {
+      const m = /^(MCA|MOCP)\b/.exec(c.text);
+      if (m) cited.set(c.sheet, (cited.get(c.sheet) ?? new Set()).add(m[1]!));
+    }
     for (const t of r.tags?.length ? r.tags : ['']) {
       const k = canonicalTag(t);
       const keys = !t ? [] : [`eq:${k}`, `conn:${k}`, ...circuits.filter((c) => c.tags.some((x) => canonicalTag(x) === k)).map((c) => `ckt:${c.panel}:${c.circuit}`)];
@@ -69,7 +75,15 @@ function withRows(rfis: Rfi[], set: BidSet, circuits: ReturnType<typeof parsePan
           : key.startsWith('eq:')
             ? `${t} on the equipment schedule${chassis ? ` (row ${chassis[2]}, chassis ${chassis[1]})` : ''}`
             : `${t} on the connection schedule`;
-        rows.push({ text: what, box: p.row, sheet: p.sheet, where: `${p.sheet} ${what}`, doc: p.doc });
+        rows.push({ text: what, box: p.row, sheet: p.sheet, where: `${p.sheet} ${what}`, doc: p.doc, row: true });
+        // The cells of this row the RFI rests on: every field it cites on this sheet (MCA, MOCP...), for each unit, so all chassis are boxed.
+        if (!key.startsWith('ckt:')) {
+          for (const name of cited.get(p.sheet) ?? []) {
+            const b = p.fields[name];
+            const value = key.startsWith('eq:') ? equipment.find((e) => canonicalTag(e.tag) === k)?.[name === 'MCA' ? 'mca' : 'mocp'] : connRow(set, k, name);
+            if (b && value != null && value !== '') rows.push({ text: `${t} ${name} ${value}`, box: b, sheet: p.sheet, where: `${p.sheet} ${t} ${name}`, doc: p.doc });
+          }
+        }
         if (key.startsWith('ckt:') && p.fields.Breaker) rows.push({ text: `breaker ${circuits.find((c) => `ckt:${c.panel}:${c.circuit}` === key)?.breaker ?? ''} A`, box: p.fields.Breaker, sheet: p.sheet, where: `${p.sheet} panel ${key.slice(4).replace(':', ' circuit ')} breaker`, doc: p.doc });
       }
     }
@@ -82,6 +96,15 @@ function withRows(rfis: Rfi[], set: BidSet, circuits: ReturnType<typeof parsePan
     });
     return { ...r, cites };
   });
+}
+
+/** A connection schedule row's MCA or MOCP for a unit, as written. */
+function connRow(set: BidSet, k: string, name: string): string | undefined {
+  const rows = set.connections;
+  if (!rows) return undefined;
+  const at = rows[0]!.indexOf(name);
+  const tag = rows[0]!.indexOf('Tag');
+  return rows.slice(1).find((r) => canonicalTag(r[tag] ?? '') === k)?.[at];
 }
 
 /** What the electrical connection schedule adds to the coordination check, when the set has one. */

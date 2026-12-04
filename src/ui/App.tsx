@@ -13,9 +13,10 @@ import { Report } from './Report.tsx';
 import { CellDetail, cellKey, ResponsibilityMatrix, UndefinedParties, unclearKey, UnclearList, type ReviewState } from './Responsibility.tsx';
 import { RfiList } from './Rfis.tsx';
 import { ScopeLetterView } from './ScopeLetter.tsx';
-import { SheetViewer, type SheetView } from './SheetViewer.tsx';
+import { SheetViewer, type Mark, type SheetView } from './SheetViewer.tsx';
 import { AiCached } from './AiCached.tsx';
 import { fileOf, readDocuments, type InFile, type ReadResult } from './readDocs.ts';
+import { openPdf } from './pdf.ts';
 import { canonicalTag } from '../core/schedules.ts';
 
 type Tab = 'coordination' | 'cross' | 'responsibility' | 'scope' | 'rfis';
@@ -58,9 +59,33 @@ async function realPdf(dir: string, name: string): Promise<InFile> {
   return { name, data: await res.arrayBuffer() };
 }
 
+/** Run `f` once and share the result; a failure is forgotten so the next call retries. */
+function once<T>(f: () => Promise<T>): () => Promise<T> {
+  let p: Promise<T> | null = null;
+  return () =>
+    (p ??= f().catch((e: unknown) => {
+      p = null;
+      throw e;
+    }));
+}
+
+/**
+ * The hosted set's reading, made from the same PDF with the same code when the demo was built
+ * (scripts/read-demo.ts), so the findings show without first downloading the 5 MB PDF. The PDF itself is
+ * fetched on the first "View on the drawing". Without a build-time reading (dev), the PDF is read here.
+ */
 async function loadDataset(key: Exclude<DatasetKey, 'upload'>): Promise<Loaded> {
   const set = REAL_SETS[key];
-  const read = await readDocuments([await realPdf(set.dir, 'drawings.pdf')], []);
+  const doc = once(async () => openPdf((await realPdf(set.dir, 'drawings.pdf')).data));
+  let read: ReadResult;
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}real/${set.dir}/reading.json`);
+    if (!res.ok) throw new Error(String(res.status));
+    const built = (await res.json()) as Omit<ReadResult, 'pdfs' | 'provenance'> & { pdfs: string[] };
+    read = { ...built, provenance: built.set.provenance as ReadResult['provenance'], pdfs: built.pdfs.map((name) => ({ name, doc })) };
+  } catch {
+    read = await readDocuments([await realPdf(set.dir, 'drawings.pdf')], []);
+  }
   return { key, label: `${set.title}: ${set.detail}. Public bid documents.`, project: set.title, set: read.set, previous: null, ms: read.ms, read, source: set.source };
 }
 
@@ -197,7 +222,8 @@ export function App() {
     const prov = loaded.read.provenance[key];
     if (!prov) return;
     const src = loaded.read.pdfs[prov.doc]!;
-    setSheetView({ doc: src.doc, docName: src.name, prov, focus, label });
+    const marks: Mark[] = [{ box: prov.row, kind: 'row' }, ...Object.entries(prov.fields).map(([name, box]): Mark => ({ box, kind: focus.includes(name) ? 'cited' : 'field', label: name }))];
+    setSheetView({ doc: src.doc, docName: src.name, sheet: prov.sheet, page: prov.page, marks, label });
   }
 
   /** Open the sheet a drawing-note claim came from, with its item, role and party phrases outlined. */
@@ -206,31 +232,46 @@ export function App() {
     const src = loaded.read.pdfs[c.at.doc ?? 0];
     if (!src) return;
     const box = (label: string) => c.at!.quotes.find((q) => q.label === label)?.box;
-    const fields: Record<string, NonNullable<ReturnType<typeof box>>> = {};
+    const marks: Mark[] = [{ box: box('sentence')!, kind: 'row' }];
     for (const [label, name] of [['item', 'Item'], ['role', 'Role'], ['party', 'Party']] as const) {
       const b = box(label);
-      if (b && b.page === c.at.page) fields[name] = b;
+      if (b && b.page === c.at.page) marks.push({ box: b, kind: 'cited', label: name });
     }
-    setSheetView({
-      doc: src.doc,
-      docName: src.name,
-      prov: { sheet: c.at.sheet, page: c.at.page, row: box('sentence')!, fields },
-      focus: ['Item', 'Role', 'Party'],
-      label: `${c.item}: ${c.role} (${c.source.location})`,
-    });
+    setSheetView({ doc: src.doc, docName: src.name, sheet: c.at.sheet, page: c.at.page, marks, label: `${c.item}: ${c.role} (${c.source.location})` });
   }
 
   /** Open the sheet a quoted phrase or schedule value is on, with it outlined. */
   function showBox(t: { sheet: string; box: SheetText['box']; doc?: number }, label: string, field = 'Quote') {
     const src = loaded?.read?.pdfs[t.doc ?? 0];
     if (!src) return;
-    setSheetView({ doc: src.doc, docName: src.name, prov: { sheet: t.sheet, page: t.box.page, row: t.box, fields: { [field]: t.box } }, focus: [field], label });
+    setSheetView({ doc: src.doc, docName: src.name, sheet: t.sheet, page: t.box.page, marks: [{ box: t.box, kind: 'cited', label: field }], label });
   }
+
+  /** Open the page these cites are on, with a red box on every cell and phrase and the rows they belong to shaded. */
+  function showCites(cites: SheetText[], label: string) {
+    const first = cites[0];
+    const src = first && loaded?.read?.pdfs[first.doc ?? 0];
+    if (!first || !src) return;
+    const marks = cites.map((c): Mark => (c.row ? { box: c.box, kind: 'row' } : { box: c.box, kind: 'cited', label: c.text.length > 40 ? `${c.text.slice(0, 38)}…` : c.text }));
+    setSheetView({ doc: src.doc, docName: src.name, sheet: first.sheet, page: first.box.page, marks, label });
+  }
+
+  /** Start fetching the drawings when someone is about to open one. */
+  const prefetch = () => void loaded?.read?.pdfs[0]?.doc().catch(() => undefined);
+
+  // Once the findings are on screen, fetch the drawings in the background so the first "View on the drawing" is quick.
+  // Skipped when the browser asks to save data; the PDF then loads on the first tap.
+  useEffect(() => {
+    const src = loaded?.read?.pdfs[0];
+    if (!src || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const t = window.setTimeout(() => void src.doc().catch(() => undefined), 1500);
+    return () => window.clearTimeout(t);
+  }, [loaded]);
 
   function showParty(u: UndefinedParty) {
     const src = loaded?.read?.pdfs[0];
     if (!src) return;
-    setSheetView({ doc: src.doc, docName: src.name, prov: { sheet: u.sheet, page: u.quote.box.page, row: u.quote.box, fields: { Named: u.quote.box } }, focus: ['Named'], label: `${u.name}: named, scope not defined` });
+    setSheetView({ doc: src.doc, docName: src.name, sheet: u.sheet, page: u.quote.box.page, marks: [{ box: u.quote.box, kind: 'cited', label: 'Named' }], label: `${u.name}: named, scope not defined` });
   }
 
   async function ask(u: UnclearSentence) {
@@ -379,7 +420,7 @@ export function App() {
       
 
 
-      {a && <TopFindings rfis={a.rfis} onShow={loaded?.read ? showBox : undefined} />}
+      {a && <TopFindings rfis={a.rfis} onShow={loaded?.read ? showCites : undefined} onIntent={prefetch} />}
       {loaded?.read && <ReadSummary read={loaded.read} aiCached={loaded.key === 'yavapai' ? loaded.set : null} />}
 
       {a && stats && (
@@ -498,7 +539,7 @@ export function App() {
         </>
       )}
 
-      {reportOpen && a && loaded && <Report a={a} project={loaded.project} source={loaded.source} diff={diff} onClose={() => setReportOpen(false)} onShow={loaded.read ? (t, l, f) => { setReportOpen(false); showBox(t, l, f); } : undefined} />}
+      {reportOpen && a && loaded && <Report a={a} project={loaded.project} source={loaded.source} diff={diff} onClose={() => setReportOpen(false)} onShow={loaded.read ? (c, l) => { setReportOpen(false); showCites(c, l); } : undefined} />}
       {sheetView && <SheetViewer view={sheetView} onClose={() => setSheetView(null)} />}
 
       <footer className="footer">
@@ -530,8 +571,8 @@ function ReadSummary({ read, aiCached }: { read: ReadResult; aiCached: BidSet | 
   return (
     <details className="panel read-summary">
       <summary>
-        <strong>Read from the drawings:</strong> {read.tables.length} schedules, {units} equipment rows and {circuits} circuits, in {Math.max(1, Math.round(read.ms))} ms. Every
-        value links back to the sheet it came from.
+        <strong>Read from the drawings:</strong> {read.tables.length} schedules, {units} equipment rows and {circuits} circuits, in {Math.max(1, Math.round(read.ms))} ms
+        {read.builtAt ? ` (read from the PDF when this demo was built, ${read.builtAt})` : ''}. Every value links back to the sheet it came from.
       </summary>
       <ul>
         {read.tables.map((t, i) => (
